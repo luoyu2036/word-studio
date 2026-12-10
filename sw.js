@@ -1,0 +1,45 @@
+"use strict";
+const prefix = "word-studio-";
+const cacheName = prefix + "public-1";
+const offlineAssets = ["./","./index.html","./app.css","./app.js","./manifest.webmanifest","./icon-192.png","./icon-512.png","./icon-maskable.png"];
+const lessonWords = ["use","open","stop","check","help","need","work","start","make","change","try","fix","machine"];
+offlineAssets.push(...lessonWords.flatMap(word => ["","-slow","-example","-example-slow"].map(suffix => "./audio/" + word + suffix + ".wav")));
+self.addEventListener("install",event => {
+  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(offlineAssets)).then(() => self.skipWaiting()));
+});
+self.addEventListener("activate",event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(key => key.startsWith(prefix) && key !== cacheName).map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
+});
+self.addEventListener("fetch",event => {
+  const request = event.request;
+  if (request.method !== "GET" || new URL(request.url).origin !== self.location.origin) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(cacheName);
+    const cached = await cache.match(request,{ignoreSearch:true});
+    if (cached && request.headers.has("Range") && new URL(request.url).pathname.endsWith(".wav")) {
+      const content = await cached.arrayBuffer();
+      const match = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get("Range"));
+      const length = content.byteLength;
+      if (match && (match[1] || match[2])) {
+        const start = match[1] ? Number(match[1]) : Math.max(0,length-Number(match[2]));
+        const end = match[1] && match[2] ? Math.min(length,Number(match[2])+1) : length;
+        if (start < end) return new Response(content.slice(start,end),{status:206,headers:{
+          "Content-Type":"audio/wav","Accept-Ranges":"bytes","Content-Length":String(end-start),
+          "Content-Range":"bytes " + start + "-" + (end-1) + "/" + length
+        }});
+      }
+      return new Response(null,{status:416,headers:{"Content-Range":"bytes */" + length}});
+    }
+    if (cached) return cached;
+    try {
+      return await fetch(request);
+    } catch (error) {
+      if (request.mode === "navigate") return (await cache.match("./index.html")) || Response.error();
+      throw error;
+    }
+  })());
+});
