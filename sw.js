@@ -1,11 +1,11 @@
 "use strict";
 const prefix = "word-studio-";
-const cacheName = prefix + "public-1";
+const cacheName = prefix + "public-2";
 const offlineAssets = ["./","./index.html","./app.css","./app.js","./manifest.webmanifest","./icon-192.png","./icon-512.png","./icon-maskable.png"];
 const lessonWords = ["use","open","stop","check","help","need","work","start","make","change","try","fix","machine"];
 offlineAssets.push(...lessonWords.flatMap(word => ["","-slow","-example","-example-slow"].map(suffix => "./audio/" + word + suffix + ".wav")));
 self.addEventListener("install",event => {
-  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(offlineAssets)).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(offlineAssets.map(path => new Request(path,{cache:"reload"})))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate",event => {
   event.waitUntil((async () => {
@@ -43,3 +43,4 @@ self.addEventListener("fetch",event => {
     }
   })());
 });
+
