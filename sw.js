@@ -1,6 +1,6 @@
 "use strict";
 const prefix = "word-studio-";
-const cacheName = prefix + "public-2";
+const cacheName = prefix + "public-3";
 const offlineAssets = ["./","./index.html","./app.css","./app.js","./manifest.webmanifest","./icon-192.png","./icon-512.png","./icon-maskable.png"];
 const lessonWords = ["use","open","stop","check","help","need","work","start","make","change","try","fix","machine"];
 offlineAssets.push(...lessonWords.flatMap(word => ["","-slow","-example","-example-slow"].map(suffix => "./audio/" + word + suffix + ".wav")));

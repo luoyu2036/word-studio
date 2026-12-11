@@ -114,7 +114,19 @@ function validateLessons(rows) {
         ![...variants,...confuses].every(value => typeof value === "string" && spelling.test(value))) {
       throw Error("学习记录有无效词条或日期。");
     }
-    return {word,meaning,date,due,recognition,spellingResult,variants,note,difficult,confuses};
+    const edits = {};
+    for (const field of ["meaning","chunks","example"]) {
+      const value = row.edits?.[field];
+      if (value !== undefined) {
+        if (typeof value !== "string" || !value.trim()) throw Error("词条更新格式有误。");
+        edits[field] = value;
+      }
+    }
+    if (row.passage !== undefined && (typeof row.passage !== "string" || row.passage.length > 4000)) throw Error("短文格式有误。");
+    if (row.reviewToday !== undefined && typeof row.reviewToday !== "boolean") throw Error("复习日期格式有误。");
+    return {word,meaning,date,due,recognition,spellingResult,variants,note,difficult,confuses,
+      ...(Object.keys(edits).length ? {edits} : {}),...(row.passage ? {passage:row.passage} : {}),
+      ...(row.reviewToday ? {reviewToday:true} : {})};
   });
 }
 
@@ -166,10 +178,10 @@ function mergeImport(payload) {
     const alreadyScheduled = lessons.some(item => item.word === row.word && item.date >= row.date);
     lessons.push(row);
     present.add(key);
-    if (lessonOnly && !alreadyScheduled) {
+    if (lessonOnly && !alreadyScheduled && (row.reviewToday || !row.edits || !own(cards,row.word))) {
       const existing = own(cards,row.word) ? cards[row.word] : null;
       const stage = existing?.due !== null ? existing?.stage || 0 : 0;
-      Object.defineProperty(cards,row.word,{value:{stage,due:row.due},enumerable:true,writable:true,configurable:true});
+      Object.defineProperty(cards,row.word,{value:{stage,due:row.reviewToday ? Date.parse(row.date + "T00:00:00Z") / 86400000 : row.due},enumerable:true,writable:true,configurable:true});
     }
   }
   state = {...state,words:[...words.values()],cards,attempts,lessons};
@@ -274,7 +286,7 @@ function shuffle(items) {
 }
 function renderRecognition(practice = false, index = 0) {
   const due = queue();
-  const words = practice ? state.words : due;
+  const words = (practice ? state.words : due).map(displayWord);
   const item = words[index];
   activeDue = !practice ? item?.word : null;
   const root = $("reviewCard");
@@ -290,7 +302,7 @@ function renderRecognition(practice = false, index = 0) {
   word.lang = "en";
   const metadata = state.lessons.filter(row => row.word === item.word);
   const synonyms = new Set([item.meaning,...metadata.map(row => row.meaning)].flatMap(text => text.split(/[；;、/]/).map(part => part.trim())));
-  const otherWords = shuffle(state.words.filter(other => other.word !== item.word &&
+  const otherWords = shuffle(state.words.map(displayWord).filter(other => other.word !== item.word &&
     !other.meaning.split(/[；;、/]/).some(part => synonyms.has(part.trim()))));
   const confused = new Set(metadata.flatMap(row => row.confuses));
   otherWords.sort((left,right) => Number(confused.has(right.word)) - Number(confused.has(left.word)));
@@ -345,17 +357,32 @@ function show(tab) {
   if (tab === "review") renderRecognition();
   if (tab === "library") renderLibrary();
 }
+function displayWord(item) {
+  const word = {...item};
+  const history = state.lessons.filter(row => row.word === item.word && row.edits)
+    .sort((a,b) => a.date.localeCompare(b.date));
+  for (const {edits} of history) Object.assign(word,edits);
+  if (word.example !== item.example) word.translation = "";
+  return word;
+}
+function spellingBreakdown(item) {
+  if (!item.chunks) return "";
+  return item.word + " = " + item.chunks.replace(/\s*[·+]\s*/g," + ");
+}
 function renderLearn() {
-  const item = state.words[learnIndex];
+  const item = displayWord(state.words[learnIndex]);
   $("learnCount").textContent = (learnIndex + 1) + " / " + state.words.length;
   for (const field of ["word","ipa","chunks","meaning","example","translation"]) $(field).textContent = item[field];
   $("exampleBlock").hidden = !item.example;
   $("previous").disabled = learnIndex === 0;
   $("translation").hidden = !item.translation;
+  const breakdown = spellingBreakdown(item);
+  $("spellingBreakdown").textContent = breakdown;
+  $("spellingBreakdownRow").hidden = !breakdown;
 }
 function renderQuestion() {
   const mode = "spell";
-  const item = state.words[spellIndex];
+  const item = displayWord(state.words[spellIndex]);
   const root = $("spellCard");
   root.replaceChildren();
   $("spellCount").textContent = (spellIndex + 1) + " / " + state.words.length;
@@ -413,6 +440,9 @@ function renderLibrary() {
   const errors = state.attempts.filter(item => item.error);
   const correct = state.attempts.length - errors.length;
   $("progressSummary").textContent = "已加入复习 " + Object.keys(state.cards).length + " 词 · 答对 " + correct + " 次 · 答错 " + errors.length + " 次";
+  const passages = [...new Set(state.lessons.map(row => row.passage).filter(Boolean))];
+  $("readingCard").hidden = !passages.length;
+  $("readingPassages").replaceChildren(...passages.map(text => node("p",text,"reading-passage")));
   const history = $("lessonHistory");
   history.replaceChildren();
   if (!state.lessons.length) history.append(node("p","暂无导入的学习记录。","hint"));
@@ -422,6 +452,7 @@ function renderLibrary() {
       node("p",record.date + " · 认读 " + record.recognition + " · 拼写 " + record.spellingResult +
       (record.variants.length ? " · 历史拼法 " + record.variants.join("、") : "") +
       (record.note ? " · " + record.note : ""),"hint"));
+    if (record.edits?.chunks) row.append(node("p","拆分记拼写 · " + record.word + " = " + record.edits.chunks,"hint"));
     history.append(row);
   }
   const container = $("errors");
@@ -479,8 +510,8 @@ $("accent").addEventListener("change",() => {
 });
 $("speakWord").addEventListener("click",() => speak(state.words[learnIndex].word));
 $("slowWord").addEventListener("click",() => speak(state.words[learnIndex].word,true));
-$("speakExample").addEventListener("click",() => speak(state.words[learnIndex].example));
-$("slowExample").addEventListener("click",() => speak(state.words[learnIndex].example,true));
+$("speakExample").addEventListener("click",() => speak(displayWord(state.words[learnIndex]).example));
+$("slowExample").addEventListener("click",() => speak(displayWord(state.words[learnIndex]).example,true));
 $("previous").addEventListener("click",() => {learnIndex--;renderLearn();});
 function finishLearning(unsure) {
   const {word} = state.words[learnIndex];

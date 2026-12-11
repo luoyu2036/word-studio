@@ -60,3 +60,5 @@ nav button{white-space:nowrap;font-size:clamp(.875rem,3.6vw,.95rem)}
 #offlineStatus,#syncStatus{margin:0 0 10px}
 .recognition-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
 .recognition-options button{min-height:48px;overflow-wrap:anywhere}
+
+.reading-passage{white-space:pre-line;line-height:1.8}
