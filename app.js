@@ -26,7 +26,7 @@ const focusWords = new Set(["help","change","start","try"]);
 const initial = () => ({
   words:seed.map(makeWord),
   cards:{},
-  attempts:[], lessons:[], learning:{}, accent:"en-US", studyLists:{}, listPractice:[]
+  attempts:[], lessons:[], learning:{}, accent:"en-US", studyLists:{}, listPractice:[], spellGoal:null
 });
 const normalize = text => text.trim().normalize("NFKC").toLowerCase().replace(/’/g, "'");
 let state = initial();
@@ -96,6 +96,19 @@ function validateLists({studyLists = {},listPractice = []},names) {
   });
   return {studyLists:mergeStudyLists({},studyLists),listPractice:records};
 }
+function validateSpellGoal(goal) {
+  if (goal == null) return null;
+  if (!Number.isInteger(goal.day) || goal.day < 0 || goal.day > 999999 ||
+      !Number.isInteger(goal.count) || goal.count < 1 || goal.count > 9999 ||
+      typeof goal.at !== "string" || !Number.isFinite(Date.parse(goal.at))) {
+    throw Error("默写目标格式有误。");
+  }
+  return {day:goal.day,count:goal.count,at:goal.at};
+}
+function latestSpellGoal(current,incoming) {
+  if (!incoming) return current;
+  return !current || Date.parse(incoming.at) > Date.parse(current.at) ? incoming : current;
+}
 function validate(payload) {
   if (payload?.format !== storageKey) throw Error("请选择本练习册导出的 JSON 备份。");
   const {words, cards, attempts, lessons = [], accent} = payload.data || {};
@@ -145,7 +158,7 @@ function validate(payload) {
     Number.isInteger(item.error_count) && item.error_count >= 0
   ).map(([word,item]) => [word,{last_studied_at:item.last_studied_at,error_count:item.error_count}]));
   return {words:cleanWords,cards:cleanCards,attempts:cleanAttempts,lessons:cleanLessons,learning,accent,
-    ...validateLists(payload.data,names)};
+    ...validateLists(payload.data,names),spellGoal:validateSpellGoal(payload.data.spellGoal)};
 }
 function validateLessons(rows) {
   if (!Array.isArray(rows)) throw Error("学习记录格式有误。");
@@ -251,7 +264,8 @@ function mergeImport(payload) {
   }
   const studyLists = mergeStudyLists(state.studyLists,incoming.studyLists);
   const practice = new Map([...state.listPractice,...incoming.listPractice].map(row => [JSON.stringify(row),row]));
-  state = {...state,words:[...words.values()],cards,attempts,lessons,learning,studyLists,listPractice:[...practice.values()]};
+  state = {...state,words:[...words.values()],cards,attempts,lessons,learning,studyLists,listPractice:[...practice.values()],
+    spellGoal:latestSpellGoal(state.spellGoal,incoming.spellGoal)};
   return {added,merged:incoming.words.length - added};
 }
 
@@ -269,10 +283,10 @@ function speak(text, slow = false) {
   synth?.cancel();
   const localVoices = (synth?.getVoices() || []).filter(voice => voice.localService && /^en(?:[-_]|$)/i.test(voice.lang));
   const exact = localVoices.find(voice => voice.lang.replace("_","-").toLowerCase() === state.accent.toLowerCase());
-  const builtIn = seed.find(item => item[0] === text || item[4] === text);
+  const builtIn = audioClips.get(text);
   const voice = exact || localVoices[0];
   if (builtIn && (!exact || !navigator.onLine)) {
-    playBundled(builtIn[0],builtIn[4] === text,slow);
+    playBundled(builtIn,slow);
     return;
   }
   if (!voice || !("SpeechSynthesisUtterance" in window)) {
@@ -288,15 +302,16 @@ function speak(text, slow = false) {
   utterance.onerror = event => {
     if (["canceled","interrupted"].includes(event.error)) return;
     if (builtIn) {
-      playBundled(builtIn[0],builtIn[4] === text,slow);
+      playBundled(builtIn,slow);
     } else {
       message("speechStatus","朗读未成功。请检查系统英语语音和媒体音量。");
     }
   };
   synth.speak(utterance);
 }
-function playBundled(word, example, slow) {
-  const audio = new Audio("./audio/" + word + (example ? "-example" : "") + (slow ? "-slow" : "") + ".wav");
+function playBundled(clip,slow) {
+  const audio = new Audio("./audio/" + clip.file + (slow && clip.slowFile ? "-slow" : "") + ".wav");
+  if (slow && !clip.slowFile) audio.defaultPlaybackRate = audio.playbackRate = .72;
   playingAudio = audio;
   message("speechStatus",state.accent === "en-GB" ? "离线录音使用美音。" : "");
   audio.play().catch(() => {
@@ -340,6 +355,7 @@ function shuffle(items) {
   return result;
 }
 function show(tab) {
+  if (page !== tab) window.scrollTo(0,0);
   page = tab;
   message("speechStatus","");
   message("appStatus","");
@@ -351,16 +367,38 @@ function show(tab) {
   }
   refreshBadge();
   if (tab === "learn") renderLearn();
-  if (tab === "spell") renderQuestion();
+  if (tab === "spell") refreshSpelling();
   if (tab === "review") renderRecognition();
   renderSunday();
   if (tab === "library") renderLibrary();
   if (tab === "reading") renderReading();
 }
 const equipmentExamples = new Map([
+  ["adjust",["/əˈdʒʌst/","ad·just","Adjust the sensor.","调整传感器。"]],
+  ["again",["/əˈɡen/","a·gain","Start again.","重新开始。"]],
+  ["ask",["/ɑːsk/","a·sk","Ask for help.","请求帮助。"]],
+  ["broken",["/ˈbrəʊkən/","bro·ken","The door is broken.","门坏了。"]],
+  ["close",["/kləʊz/","clos·e","Close the door.","关上门。"]],
+  ["come",["/kʌm/","co·me","Come and look.","过来看看。"]],
+  ["drink",["/drɪŋk/","dr·ink","Drink some water.","喝点水。"]],
+  ["eat",["/iːt/","e·at","I eat at home.","我在家吃饭。"]],
+  ["find",["/faɪnd/","f·ind","Find the problem.","找到问题。"]],
+  ["give",["/ɡɪv/","gi·ve","Give me the tool.","把工具给我。"]],
+  ["go",["/ɡəʊ/","g·o","Go to the door.","走到门口去。"]],
+  ["keep",["/kiːp/","k·ee·p","Keep the sensor clean.","保持传感器清洁。"]],
+  ["light",["/laɪt/","l·ight","Check the light.","检查指示灯。"]],
+  ["look",["/lʊk/","l·oo·k","Look at the light.","看一看指示灯。"]],
+  ["on",["/ɒn/","o·n","The power is on.","电源已接通。"]],
+  ["power",["/ˈpaʊə/","pow·er","Check the power.","检查电源。"]],
+  ["read",["/riːd/","r·ea·d","Read the instructions.","阅读说明书。"]],
+  ["remove",["/rɪˈmuːv/","re·move","Remove the filter.","取下过滤器。"]],
+  ["reset",["/ˌriːˈset/","re·set","Reset the machine.","将机器复位。"]],
+  ["say",["/seɪ/","s·ay","Say it again.","再说一遍。"]],
+  ["sleep",["/sliːp/","sl·ee·p","I need to sleep.","我需要睡觉。"]],
+  ["wait",["/weɪt/","wa·it","Wait for the light.","等指示灯亮。"]],
   ["connect",["/kəˈnekt/","con·nect","Connect the power.","接通电源。"]],
   ["install",["/ɪnˈstɔːl/","in·stall","Install the sensor.","安装传感器。"]],
-  ["replace",["/rɪˈpleɪs/","re·place","Replace the filter.","更换过滤器。"]],
+  ["replace",["/rɪˈpleɪs/","re·place","Replace the sensor.","更换传感器。"]],
   ["machine",["/məˈʃiːn/","ma·chin·e","Stop the machine.","停下机器。"]],
   ["door",["/dɔː/","do·or","Open the door.","打开门。"]],
   ["check",["/tʃek/","ch·eck","Check the sensor.","检查传感器。"]],
@@ -370,6 +408,15 @@ const equipmentExamples = new Map([
   ["filter",["/ˈfɪltə/","fil·ter","Replace the filter.","更换过滤器。"]],
   ["then",["/ðen/","th·en","Then start the machine.","然后启动机器。"]]
 ]);
+const audioClips = new Map();
+for (const [word,,,,example] of seed) {
+  audioClips.set(word,{file:word,slowFile:true});
+  audioClips.set(example,{file:word+"-example",slowFile:true});
+}
+for (const [word,[,,example]] of equipmentExamples) {
+  if (!audioClips.has(word)) audioClips.set(word,{file:word});
+  audioClips.set(example,{file:word+"-context"});
+}
 function displayWord(item) {
   const word = {...item};
   const history = state.lessons.filter(row => row.word === item.word && row.edits)
@@ -394,13 +441,46 @@ function renderReading() {
   const passages = new Map();
   for (const row of state.lessons) if (row.passage) passages.set(row.passage,row.readingStatus || "");
   root.replaceChildren();
-  if (!passages.size) root.append(node("p","暂无短文。"));
+  if (!passages.size) {
+    root.append(node("p","暂无短文。"));
+    return;
+  }
+  const words = new Map(state.words.map(item => [item.word,item]));
+  root.append(node("p","点带下划线的词，查看中文和发音。","description"));
   for (const [text,status] of passages) {
     const article = node("article","","card");
     if (status) article.append(node("p",status,"hint"));
-    const passage = node("p",text,"reading-passage");
+    const passage = node("p","","reading-passage");
     passage.lang = "en";
-    article.append(passage);
+    const definition = node("div","","reading-definition");
+    definition.setAttribute("aria-live","polite");
+    let selected;
+    for (const part of text.split(/([a-z]+(?:['’-][a-z]+)*)/i)) {
+      const item = words.get(normalize(part));
+      if (!item) {
+        passage.append(part);
+        continue;
+      }
+      const link = button(part,() => {
+        selected?.removeAttribute("aria-pressed");
+        definition.replaceChildren();
+        if (selected === link) {
+          selected = null;
+          return;
+        }
+        selected = link;
+        link.setAttribute("aria-pressed","true");
+        const word = displayWord(item);
+        definition.append(node("strong",word.word+" · "+word.meaning));
+        if (word.chunks) definition.append(node("p",spellingBreakdown(word),"hint"));
+        const audio = node("div","","actions");
+        audio.append(button("听单词",() => speak(word.word),"soft"),button("慢速",() => speak(word.word,true)));
+        definition.append(audio);
+        definition.scrollIntoView({block:"nearest"});
+      },"reading-word");
+      passage.append(link);
+    }
+    article.append(passage,definition);
     root.append(article);
   }
 }
@@ -408,9 +488,10 @@ function renderLibrary() {
   renderSpellingLibrary();
   $("libraryCount").textContent = state.words.length + " 个单词";
   const errors = state.attempts.filter(item => item.error);
-  const correct = state.attempts.filter(item => item.result ?
-    ["correct","near","known"].includes(item.result) : !item.error).length;
-  $("progressSummary").textContent = "已加入复习 " + Object.keys(state.cards).length + " 词 · 答对 " + correct + " 次 · 答错 " + errors.length + " 次";
+  const recognition = state.attempts.filter(item => item.mode === "recognition");
+  const correct = recognition.filter(item => !item.error && item.result !== "unsure").length;
+  $("progressSummary").textContent = "已加入复习 " + Object.keys(state.cards).length + " 词" +
+    (recognition.length ? " · 认读答对 " + correct + " / " + recognition.length + " 次" : "");
   const history = $("lessonHistory");
   history.replaceChildren();
   if (!state.lessons.length) history.append(node("p","暂无导入的学习记录。","hint"));
@@ -457,10 +538,13 @@ function download(name, text, type) {
 function teacherText() {
   const lines = ["单词练习册 · 学习进度","词库 " + state.words.length + " 词",""];
   const counts = learningCounts();
+  const writing = new Map(spellingEntries().map(entry => [entry.item.word,entry]));
   for (const item of state.words) {
     const card = own(state.cards,item.word) ? state.cards[item.word] : null;
     const review = card ? card.due === null ? "已完成复习" : "复习日期 " + dateLabel(card.due) : "未加入复习";
-    lines.push([item.word,item.meaning,review,"学新词累计 " + (counts.get(item.word) || 0) + " 次"].join("\t"));
+    const entry = writing.get(item.word);
+    const status = entry.group ? spellingLabels[entry.group]+" · 下次默写 "+dateLabel(entry.due) : "尚未默写";
+    lines.push([item.word,item.meaning,review,"学新词累计 " + (counts.get(item.word) || 0) + " 次",status].join("\t"));
   }
   lines.push("","词单学习遍数");
   for (const [date,words] of Object.entries(state.studyLists)) {
@@ -476,7 +560,50 @@ function teacherText() {
   }
   return "\uFEFF" + lines.join("\n");
 }
+// Mobile browsers may shrink either the layout or just the visible viewport.
+function setupWritingView() {
+  const viewport = window.visualViewport;
+  const compact = window.matchMedia("(max-width: 760px), (max-height: 520px), (pointer: coarse)");
+  let pending = false;
+  function alignInput() {
+    pending = false;
+    const field = document.activeElement;
+    const editing = compact.matches && field?.matches("input:not([type=file]),textarea") && !field.readOnly;
+    document.body.classList.toggle("writing",Boolean(editing));
+    if (!editing) return;
+    const height = viewport?.height ?? window.innerHeight;
+    const top = viewport?.offsetTop ?? 0;
+    const bottom = top+height;
+    const card = field.closest("#spellCard, #spellSettings");
+    let target = card || field;
+    if (target.getBoundingClientRect().height > height-16) target = field.form || field;
+    if (target.getBoundingClientRect().height > height-16) target = field;
+    const box = target.getBoundingClientRect();
+    if (box.top < top+8 || box.bottom > bottom-8) {
+      window.scrollBy(0,box.top-top-Math.max(8,Math.min(28,(height-box.height)/2)));
+    }
+  }
+  function queueAlignment() {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(alignInput);
+  }
+  document.addEventListener("focusin",queueAlignment);
+  document.addEventListener("focusout",queueAlignment);
+  window.addEventListener("resize",queueAlignment);
+  viewport?.addEventListener("resize",queueAlignment);
+  viewport?.addEventListener("scroll",queueAlignment);
+  // Avoid collapsing the keyboard between pressing a control and its click.
+  $("spellCard").addEventListener("pointerdown",event => {
+    if (event.target.closest("button") && document.activeElement?.matches("#spellAnswer,#spellCopy")) {
+      event.preventDefault();
+    }
+  });
+}
+
 document.querySelectorAll("[data-tab]").forEach(control => control.addEventListener("click",() => show(control.dataset.tab)));
+setupSpellGoal();
+setupWritingView();
 $("accent").value = state.accent;
 $("accent").addEventListener("change",() => {
   state.accent = $("accent").value;
@@ -545,6 +672,7 @@ document.addEventListener("visibilitychange",() => {
   if (document.hidden) return;
   refreshBadge();
   if (page === "learn" && learnDay !== day()) renderLearn();
+  if (page === "spell") refreshSpelling();
   if (page === "review" && !activeDue && queue().length) renderRecognition();
   renderSunday();
 });

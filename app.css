@@ -82,4 +82,71 @@ nav button{white-space:nowrap;font-size:clamp(.875rem,3.6vw,.95rem)}
 
 nav{grid-template-columns:repeat(4,minmax(0,1fr)) minmax(76px,1.5fr)}
 
+/* Dictation */
+#spellGoalToggle{font-size:.94rem;padding:7px 12px}
+#spellSettings{margin-top:0}
+#goalPresets{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:10px 0}
+#goalPresets button{padding-inline:3px}
+.goal-input input,#newWordLimit{border-radius:10px;border:1px solid #aaa4c2;padding:9px 12px;font:inherit;background:white;color:var(--ink)}
+.goal-input input{min-width:0;flex:1;width:0}
+#newWordLimit{max-width:100%}
+#spellMeter{display:flex;align-items:center;gap:14px;margin-bottom:12px;font-size:.9rem;color:var(--muted);font-variant-numeric:tabular-nums}
+#spellProgress{flex:1;min-width:0;height:8px;accent-color:var(--violet);border:0;border-radius:8px}
+progress::-webkit-progress-bar{background:#dedbf1;border-radius:8px}
+progress::-webkit-progress-value{background:var(--violet);border-radius:8px}
+#spellCard{padding:clamp(14px,4vw,22px)}
+.spell-prompt,.spell-actions,#spellCard .feedback{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap}
+.spell-prompt h3{font-size:1.4rem;line-height:1.35;margin:0;flex:1;min-width:5ch}
+.spell-prompt .actions{gap:6px}
+.spell-prompt button{padding:7px 10px;font-size:.94rem}
+#spellCard form{margin:0}
+#spellCard input{font-size:1.3rem;line-height:1.3;letter-spacing:.035em;margin:14px 0 12px;padding:12px}
+#spellCard input:focus{border-color:var(--violet);outline:3px solid var(--light)}
+#spellCard input::placeholder{font-size:1rem;letter-spacing:normal}
+.spell-actions{display:grid;grid-template-columns:1fr 2fr}
+.spell-next,.spell-correction button{width:100%}
+#spellCard .feedback{gap:4px 10px;font-size:.94rem;line-height:1.4;margin:12px 0}
+#spellCard .feedback span{font-size:.875rem}
+.feedback.weak{background:#ffede8;color:#91391f}
+.feedback.near{background:#fff4d8;color:#785109}
+.spell-typed{width:100%}
+.spell-solution{font-weight:700;font-size:1.7rem;color:var(--violet);margin-top:8px}
+.spell-correction .meaning{margin:0;color:#33246d}
+.spelling-groups{padding:16px}
+.spell-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:10px 0}
+.spell-tabs button{border:2px solid transparent;border-radius:12px;display:grid;padding:9px 0;gap:1px;font-size:.88rem}
+.spell-tabs strong{font-size:1.35rem;line-height:1.3;font-variant-numeric:tabular-nums}
+.spell-tabs .weak{color:#983e26;background:#ffede8}
+.spell-tabs .near{color:#805004;background:#fff4d8}
+.spell-tabs .known{color:var(--violet);background:#eeebff}
+.spell-tabs .mastered{color:var(--success);background:#e3f5ed}
+.spell-tabs button[aria-expanded=true]{border-color:currentColor}
+.spell-list .word-count{padding:0}
+.spell-list .hint{margin:0}
+.spell-list button{min-width:44px}
+.spell-rule{color:var(--muted);font-size:.9rem;margin-top:8px}
+.spell-rule summary{cursor:pointer;padding:4px 0}
+#spellCard button,#learnControls button{touch-action:manipulation}
+.reading-word{display:inline;min-height:0;padding:0;background:transparent;border:0;border-radius:4px;font:inherit;color:inherit;text-decoration:underline;text-decoration-color:#b4a9dc;text-underline-offset:4px}
+.reading-word[aria-pressed]{background:var(--light);color:var(--violet)}
+.reading-definition:not(:empty){border-top:1px solid var(--edge);padding-top:10px;margin-top:12px}
+.reading-definition .actions{margin-top:8px}
+.reading-passage{font-size:1.12rem;line-height:2}
+#learnHeading,#learnCard,#learnControls,.reading-definition,#reviewCard{scroll-margin-top:88px;scroll-margin-bottom:10px}
+.review-sentence{display:block;font-size:1rem;margin-top:4px}
+#reviewCard>.primary{width:100%}
+.recognition-options button:last-child:nth-child(odd){grid-column:1/-1}
+body.writing header{position:static}
+body.writing nav{visibility:hidden;pointer-events:none}
+body.writing main{padding-bottom:85vh}
+body.writing #spellCard{padding:12px}
+body.writing #spellCard input{margin:8px 0;padding:9px 11px}
+body.writing #spellCard .feedback{padding:6px 9px;margin:7px 0}
+@media(max-width:360px){
+  .spelling-groups{padding:12px}
+  .spell-tabs button{font-size:.81rem}
+  .spell-prompt button{padding:7px 8px}
+  .spell-prompt h3{font-size:1.2rem}
+}
+
 #homePairing{display:block;width:100%;margin:8px 0;padding:10px;font:inherit;border:1px solid var(--edge);border-radius:8px}

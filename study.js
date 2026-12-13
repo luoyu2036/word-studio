@@ -4,7 +4,7 @@ const recognitionDays = [0,1,3,7,14,30,60];
 const difficultDays = [0,1,2,4,7,14,30];
 const sessionLimit = 12;
 const reviewLimit = 15;
-const spellLimit = 6;
+const defaultSpellGoal = 6;
 let newWordLimit = 8;
 try {
   const limit = Number(localStorage.getItem("word-studio-new-word-limit"));
@@ -316,6 +316,7 @@ function renderLearn() {
     $("learnResult").textContent = answer == null ? "中文意思" :
       answer === item.meaning ? "选对了" : "正确意思";
     $("learnResult").hidden = false;
+    $("learnControls").scrollIntoView({block:"nearest"});
   }
   const breakdown = spellingBreakdown(item);
   $("spellingBreakdown").textContent = breakdown;
@@ -356,6 +357,7 @@ function finishLearning(result) {
   }
   persist();
   renderLearn();
+  $("learnHeading").scrollIntoView({block:"nearest"});
 }
 function distractorScore(target,other,confused) {
   if (confused.has(other.word)) return 100;
@@ -401,10 +403,14 @@ function renderRecognition() {
   const title = node("h3",item.word,"word");
   title.lang = "en";
   const options = node("div","","recognition-options");
+  const prompt = node("p","选择正确的中文意思","hint");
   const feedback = node("p","","feedback");
   feedback.setAttribute("role","status");
   feedback.hidden = true;
-  const next = button("继续",renderRecognition,"primary");
+  const next = button("继续",() => {
+    renderRecognition();
+    root.scrollIntoView({block:"nearest"});
+  },"primary");
   next.hidden = true;
   const grade = answer => {
     if (!feedback.hidden) return;
@@ -420,168 +426,346 @@ function renderRecognition() {
     persist();
     for (const control of options.children) control.disabled = true;
     feedback.classList.toggle("wrong",result === "wrong");
-    feedback.textContent = result === "correct" ? "认读正确。" : "正确意思是「" + item.meaning + "」。" +
-      (result === "unsure" ? "保留当前复习级别。" : "");
+    prompt.textContent = result === "correct" ? "认读正确" : "正确答案";
+    feedback.textContent = item.word + " · " + item.meaning;
+    if (item.example) {
+      feedback.append(node("span",item.example,"review-sentence"));
+      if (item.translation) feedback.append(node("span",item.translation,"review-sentence"));
+    }
+    if (result === "unsure") feedback.append(node("span","不确定，保留当前认读等级。","review-sentence"));
+    options.hidden = true;
     feedback.hidden = next.hidden = false;
     next.focus();
   };
   for (const choice of choicesFor(item)) options.append(button(choice,() => grade(choice)));
   options.append(button("不确定",() => grade(null)));
   if (isDifficult(item.word)) root.append(node("p","难点词","hint"));
-  root.append(title,button("🔊 听发音",() => speak(item.word),"soft"),node("p","选择正确的中文意思","hint"),options,feedback,next);
+  root.append(title,button("🔊 听发音",() => speak(item.word),"soft"),prompt,options,feedback,next);
 }
+const spellingLabels = {weak:"待加强",near:"差一点",known:"会写",mastered:"掌握区"};
+
+function reportedResult(row) {
+  const text = row.spellingResult;
+  if (text === "不会" || text === "带拆分提示写对") return "unsure";
+  if (text === "错" || text.includes("默写错误")) {
+    return row.variants.length && row.variants.every(value => oneSpellingEdit(value,row.word)) ? "near" : "wrong";
+  }
+  if (text === "对" || text === "默写对" || text.endsWith("写对")) return "correct";
+  return null;
+}
+
 function spellingHistories() {
   const histories = new Map();
-  for (const row of state.attempts) {
-    if (row.mode !== "spell" || !["correct","near","wrong","unsure"].includes(row.result) ||
-        !Number.isInteger(row.studyDay)) continue;
+  function add(row) {
     if (!histories.has(row.word)) histories.set(row.word,new Map());
     const days = histories.get(row.word);
-    const first = days.get(row.studyDay);
-    // Later attempts may follow feedback. Only the first attempt on each day measures recall.
-    if (!first || Date.parse(row.at) < Date.parse(first.at)) days.set(row.studyDay,row);
+    const previous = days.get(row.studyDay);
+    if (!previous || (previous.reported && !row.reported) ||
+        (previous.at && row.at && Date.parse(row.at) < Date.parse(previous.at))) {
+      days.set(row.studyDay,row);
+    }
+  }
+  // Imported summaries help choose practice words, but do not prove a first-try answer.
+  for (const row of state.lessons) {
+    if (row.pending) continue;
+    const result = reportedResult(row);
+    if (result) add({word:row.word,result,studyDay:Date.parse(row.date)/86400000,reported:true,level:1});
+  }
+  for (const row of state.attempts) {
+    if (row.mode !== "spell") continue;
+    if (Number.isInteger(row.studyDay) && ["correct","near","wrong","unsure"].includes(row.result)) {
+      add(row);
+    } else if (row.error || row.entered === row.word || row.near) {
+      const result = row.entered === row.word ? "correct" : row.near || oneSpellingEdit(row.entered,row.word) ? "near" : "wrong";
+      add({...row,result,studyDay:attemptDay(row),reported:true,level:1});
+    }
   }
   return histories;
 }
+
 function spellingStatus(days) {
-  const recent = Array.from(days?.values() || []).sort((a,b) => b.studyDay-a.studyDay).slice(0,5);
-  const correct = recent.filter(row => row.result === "correct");
-  const last = recent[0];
-  const mastered = last?.result === "correct" && correct.length >= 4 &&
-    correct.length / recent.length >= .8 && correct[0].studyDay-correct[1].studyDay >= 7;
-  return {last,mastered,correct:correct.length,total:recent.length};
+  const history = Array.from(days?.values() || []).sort((a,b) => b.studyDay-a.studyDay);
+  const last = history[0];
+  const recent = history.filter(row => !row.reported).slice(0,5);
+  const correct = recent.filter(row => row.result === "correct").length;
+  const mastered = correct >= 4 && recent[0].studyDay-recent[1].studyDay >= 7 &&
+    history.every(row => row.studyDay < recent[1].studyDay || row.result === "correct");
+  let group = null;
+  if (last) {
+    if (mastered) group = "mastered";
+    else if (last.result === "correct") group = "known";
+    else group = last.result === "near" ? "near" : "weak";
+  }
+  return {last,mastered,correct,total:recent.length,group};
 }
+
 function spellingDue({last,mastered}) {
   if (!last) return null;
-  const interval = (isDifficult(last.word) ? difficultDays : recognitionDays)[last.level] ?? 60;
+  const intervals = isDifficult(last.word) ? difficultDays : recognitionDays;
+  const interval = Math.max(1,intervals[last.level] ?? 60);
   if (last.result === "wrong" || last.result === "unsure") return last.studyDay+1;
-  if (last.result === "near") return last.studyDay+Math.min(3,Math.max(1,interval));
-  return last.studyDay+(mastered ? Math.max(14,interval) : Math.min(7,Math.max(1,interval)));
+  if (last.result === "near") return last.studyDay+Math.min(3,interval);
+  return last.studyDay+(mastered ? Math.max(14,interval) : Math.min(7,interval));
 }
-function spellCandidates() {
-  const today = day();
-  const rows = dailyRows("spell");
+
+function spellingEntries() {
   const histories = spellingHistories();
-  return state.words.filter(({word}) => {
-    return recognized(word) || histories.has(word);
-  }).map(item => {
+  return state.words.map(item => {
     const status = spellingStatus(histories.get(item.word));
-    return {item,last:status.last,due:spellingDue(status),
-      count:rows.filter(row => row.word === item.word).length,difficult:isDifficult(item.word)};
-  }).filter(({last,due,count,difficult}) => count ?
-    count < 2 && difficult && last?.result !== "correct" : due === null || due <= today
-  ).sort((a,b) => a.count-b.count || Number(b.difficult)-Number(a.difficult) ||
-    (a.due ?? today)-(b.due ?? today));
+    return {item,...status,due:spellingDue(status)};
+  });
 }
-function renderSpellingLibrary() {
-  const histories = spellingHistories();
-  const consolidating = $("spellingConsolidating");
-  const mastered = $("spellingMastered");
-  consolidating.replaceChildren();
-  mastered.replaceChildren();
-  for (const word of state.words) {
-    const status = spellingStatus(histories.get(word.word));
-    if (!status.last) continue;
-    const item = displayWord(word);
-    const row = node("div","","error-entry");
-    const label = status.mastered ? "熟练" : status.last.result === "correct" ? "巩固中" : "待加强";
-    row.append(node("strong",item.word + " · " + item.meaning),node("p",label + " · 最近 " +
-      status.total + " 个练习日首次默写写对 " + status.correct + " 次 · 下次 " +
-      dateLabel(spellingDue(status)),"hint"));
-    (status.mastered ? mastered : consolidating).append(row);
+
+function spellCandidates(entries = spellingEntries()) {
+  const today = day();
+  const weak = [], known = [], fresh = [];
+  for (const entry of entries) {
+    const {item,last,due,group} = entry;
+    if (!recognized(item.word) && (!last || last.reported)) continue;
+    if (due !== null && due > today) continue;
+    if (!last) fresh.push(entry);
+    else if (group === "weak" || group === "near") weak.push(entry);
+    else known.push(entry);
   }
-  if (!consolidating.children.length) consolidating.append(node("p","暂无默写记录。","hint"));
-  if (!mastered.children.length) mastered.append(node("p","达到熟练标准的词会出现在这里。","hint"));
+  // Alternate retrieval of weaker and stronger words. Give an overdue word
+  // the first slot even on days with a very small goal.
+  const priority = (a,b) => a.due-b.due || reviewPriority(a.item.word)-reviewPriority(b.item.word) ||
+    Number(isDifficult(b.item.word))-Number(isDifficult(a.item.word));
+  weak.sort(priority);
+  known.sort(priority);
+  fresh.sort(priority);
+  const ordered = [];
+  if (known.length && weak.length && known[0].due < weak[0].due-2) ordered.push(known.shift());
+  while (weak.length || known.length || fresh.length) {
+    for (const group of [weak,known,weak,fresh]) {
+      if (group.length) ordered.push(group.shift());
+    }
+  }
+  return ordered;
 }
-function renderQuestion() {
+
+function spellingPlan() {
+  const today = day();
+  const entries = spellingEntries();
+  const done = entries.filter(entry => entry.last?.studyDay === today && !entry.last.reported);
+  const goal = state.spellGoal?.day === today ? state.spellGoal.count : defaultSpellGoal;
+  const available = spellCandidates(entries);
+  return {today,entries,done,goal,capacity:done.length+available.length,
+    next:done.length < goal && available.length ? available[0] : null};
+}
+
+function dueLabel(due) {
+  if (due <= day()) return "已到复习日";
+  if (due === day()+1) return "明天再练";
+  return dateLabel(due).slice(5).replace("-"," 月 ")+" 日再练";
+}
+
+function renderSpellingLibrary(root = $("librarySpellGroups"),entries = spellingEntries()) {
+  const selected = root.dataset.group;
+  const tabs = node("div","","spell-tabs");
+  const list = node("div","","spell-list");
+  const details = node("details","","spell-rule");
+  details.append(node("summary","怎样进入掌握区？"),
+    node("p","最近 5 个练习日中，至少 4 天第一次独立写对。最近两次都写对且相隔至少 7 天。照抄和导入的小结不计入掌握判定。","hint"),
+    node("p","写错或点「不会」后，明天再练。差一点的词隔 1–3 天再练。会写的词逐步拉长间隔，掌握后每隔 14–60 天抽查。","hint"));
+  details.open = Boolean(root.querySelector("details")?.open);
+  root.replaceChildren(node("h3","默写分组"),tabs,list,details);
+  for (const [key,label] of Object.entries(spellingLabels)) {
+    const rows = entries.filter(entry => entry.group === key).sort((a,b) => a.due-b.due);
+    const tab = button("",() => {
+      root.dataset.group = selected === key ? "" : key;
+      renderSpellingLibrary(root,entries);
+      root.querySelector('[data-group="' + key + '"]').focus({preventScroll:true});
+    },key);
+    tab.dataset.group = key;
+    tab.setAttribute("aria-expanded",String(selected === key));
+    tab.append(node("strong",String(rows.length)),node("span",label));
+    tabs.append(tab);
+    if (selected !== key) continue;
+    if (!rows.length) list.append(node("p","暂时没有这一类单词。","hint"));
+    for (const row of rows) {
+      const item = displayWord(row.item);
+      const line = node("div","","error-entry");
+      const title = node("div","","word-count");
+      const listen = button("听",() => speak(item.word),"soft");
+      listen.setAttribute("aria-label","听 " + item.word);
+      title.append(node("strong",item.word+" · "+item.meaning),listen);
+      const record = row.last.reported ? "来自历史记录" : "近 "+row.total+" 次首答写对 "+row.correct+" 次";
+      line.append(title,node("p",record+" · "+dueLabel(row.due),"hint"));
+      if (item.chunks && (key === "weak" || key === "near")) line.append(node("p",spellingBreakdown(item),"hint"));
+      list.append(line);
+    }
+  }
+}
+
+function showSpellProgress(plan) {
+  $("spellGoalToggle").textContent = "今日目标 "+plan.goal+" 个 ▾";
+  if ($("spellSettings").hidden) $("spellGoal").value = plan.goal;
+  const limit = Math.max(plan.done.length,Math.min(plan.goal,plan.capacity));
+  $("spellCount").textContent = limit ? "已默写 "+plan.done.length+" / "+limit+" 词" : "今天暂无到期词";
+  $("spellProgress").max = Math.max(1,limit);
+  $("spellProgress").value = plan.done.length;
+  renderSpellingLibrary($("spellGroups"),plan.entries);
+}
+
+function renderSpellSummary(root,plan) {
+  const done = plan.done;
+  const right = done.filter(row => row.last.result === "correct").length;
+  const near = done.filter(row => row.group === "near").length;
+  const weak = done.filter(row => row.group === "weak");
+  root.replaceChildren(node("h3",done.length ? "今天已完成" : "今天暂无默写任务"));
+  if (done.length) {
+    root.append(node("p","独立写对 "+right+" 个 · 差一点 "+near+" 个 · 待加强 "+weak.length+" 个"));
+    if (weak.length) root.append(node("p","明天再练 · "+weak.map(row => row.item.word).join("、"),"hint"));
+  }
+  if (plan.capacity < plan.goal) {
+    const dates = plan.entries.filter(row => row.due > plan.today && (!row.last.reported || recognized(row.item.word)))
+      .map(row => row.due);
+    const note = dates.length ? "下一批默写 · "+dueLabel(Math.min(...dates)) : "先在认读里认对单词，再来默写。";
+    root.append(node("p",note,"hint"));
+  }
+}
+
+let spellView = null;
+
+function refreshSpelling() {
+  const plan = spellingPlan();
+  if (spellView?.day === plan.today &&
+      (spellView.graded || (plan.next && spellView.word === plan.next.item.word))) {
+    // Do not replace a typed answer or an unfinished correction during sync.
+    showSpellProgress(plan);
+    return;
+  }
+  renderQuestion(plan);
+}
+
+function spellingInput(id,placeholder) {
+  const input = node("input","");
+  input.id = id;
+  input.type = "text";
+  input.inputMode = "text";
+  input.autocapitalize = "none";
+  input.autocomplete = "off";
+  input.setAttribute("autocorrect","off");
+  input.spellcheck = false;
+  input.lang = "en";
+  input.enterKeyHint = "done";
+  input.placeholder = placeholder;
+  input.setAttribute("aria-label",placeholder);
+  input.addEventListener("input",() => input.setCustomValidity(""));
+  return input;
+}
+
+function saveSpelling(item,answer,selected) {
+  const result = answer === null ? "unsure" : answer === item.word ? "correct" :
+    oneSpellingEdit(answer,item.word) ? "near" : "wrong";
+  const level = result === "unsure" ? 1 : nextLevel(selected.last?.level || 0,result);
+  const error = result === "wrong" ? classify(answer,item.word) : null;
+  const entry = {word:item.word,entered:answer ?? "不会",at:new Date().toISOString(),mode:"spell",error,
+    ...(result === "near" ? {near:true} : {}),studyDay:day(),result,level,nextDue:null};
+  state.attempts.push(entry);
+  const status = spellingStatus(spellingHistories().get(item.word));
+  if (level < 7) entry.nextDue = spellingDue(status);
+  persist();
+  return entry;
+}
+
+function nearHint(answer,word) {
+  let i = 0;
+  while (i < answer.length && answer[i] === word[i]) i++;
+  if (answer.length < word.length) return (i === answer.length ? "末尾补 " : "补上 ") + word[i];
+  if (answer.length > word.length) return "多写了 " + answer[i];
+  if (answer.slice(i+1) === word.slice(i+1)) return answer[i] + " 改成 " + word[i];
+  return answer.slice(i,i+2) + " 换成 " + word.slice(i,i+2);
+}
+
+function showCorrection(root,item,next) {
+  const form = node("form","","spell-correction");
+  const hint = node("p",spellingBreakdown(item) || item.word,"meaning");
+  hint.lang = "en";
+  const copy = spellingInput("spellCopy","照着拼写一遍");
+  const submit = node("button","确认","primary");
+  submit.type = "submit";
+  form.append(hint,copy,submit);
+  form.addEventListener("submit",event => {
+    event.preventDefault();
+    if (normalize(copy.value) !== item.word) {
+      copy.setCustomValidity("请照上方的答案拼写。");
+      copy.reportValidity();
+      return;
+    }
+    form.replaceChildren(hint);
+    next.hidden = false;
+    next.focus();
+  });
+  root.append(form,next);
+  copy.focus();
+}
+
+function renderQuestion(plan = spellingPlan(),focusInput = false) {
   const root = $("spellCard");
-  const count = dailyRows("spell").length;
-  const selected = count < spellLimit ? spellCandidates()[0] : null;
-  $("spellCount").textContent = "今日 " + count + "/" + spellLimit;
+  showSpellProgress(plan);
+  const selected = plan.next;
   if (!selected) {
-    completeStudy(root,["spell"]);
+    spellView = null;
+    renderSpellSummary(root,plan);
     return;
   }
   const item = displayWord(selected.item);
-  root.replaceChildren();
-  const form = node("form","");
-  const label = node("label","输入对应的英文");
-  label.htmlFor = "spellAnswer";
-  const input = node("input","");
-  input.type = "text";
-  input.id = label.htmlFor;
-  input.autocapitalize = "none";
-  input.autocomplete = "off";
-  input.spellcheck = false;
-  input.lang = "en";
+  const view = {word:item.word,day:plan.today,graded:false};
+  spellView = view;
+  const prompt = node("div","","spell-prompt");
+  const listen = button("听发音",() => speak(item.word),"soft");
+  const slow = button("慢速",() => speak(item.word,true),"soft");
+  const audioButtons = node("div","","actions");
+  audioButtons.append(listen,slow);
+  prompt.append(node("h3",item.meaning,"meaning"),audioButtons);
+  const form = node("form","","spell-entry");
+  const input = spellingInput("spellAnswer","输入对应的英文");
   const submit = node("button","检查答案","primary");
   submit.type = "submit";
-  const unsure = button("不会",() => grade(null),"soft");
-  const feedback = node("p","","feedback");
-  feedback.setAttribute("role","status");
-  feedback.hidden = true;
-  const next = button("继续",renderQuestion,"primary");
-  next.hidden = true;
+  const unsure = button("不会",() => grade(null));
+  const actions = node("div","","spell-actions");
+  actions.append(unsure,submit);
+  form.append(input,actions);
+  root.replaceChildren(prompt,form);
   function grade(answer) {
-    if (submit.disabled) return;
-    const current = spellCandidates().find(candidate => candidate.item.word === item.word);
-    if (dailyRows("spell").length >= spellLimit || !current || current.count !== selected.count ||
-        current.last?.at !== selected.last?.at) {
-      renderQuestion();
+    if (view !== spellView || view.graded) return;
+    const current = spellingPlan();
+    if (view.day !== current.today || current.next?.item.word !== item.word) {
+      renderQuestion(current);
       return;
     }
-    const near = answer !== null && oneSpellingEdit(answer,item.word);
-    const result = answer === null ? "unsure" : answer === item.word ? "correct" : near ? "near" : "wrong";
-    const level = current.count ? current.last?.level || 0 : nextLevel(current.last?.level || 0,result);
-    const error = result === "wrong" ? classify(answer,item.word) : null;
-    const entry = {word:item.word,entered:answer ?? "不会",at:new Date().toISOString(),mode:"spell",error,
-      ...(near ? {near:true} : {}),studyDay:day(),result,level,nextDue:null};
-    state.attempts.push(entry);
-    const status = spellingStatus(spellingHistories().get(item.word));
-    if (level < 7) entry.nextDue = spellingDue(status);
-    persist();
-    input.readOnly = submit.disabled = unsure.disabled = true;
-    feedback.hidden = false;
-    feedback.classList.toggle("wrong",result === "wrong");
-    feedback.textContent = result === "correct" ? (current.count ? "这次练习拼写正确。" :
-      "拼写正确。" + (status.mastered ? "已进入熟练单词库。" : "巩固中。")) +
-      "下次默写 " + dateLabel(spellingDue(status)) + "。" :
-      (result === "near" ? "意思对、拼写待改进。" : result === "unsure" ? "看过答案再练一次。" : "正确拼写如下。");
-    if (result === "correct") {
-      next.hidden = false;
+    view.graded = true;
+    const entry = saveSpelling(item,answer,current.next);
+    const updated = spellingPlan();
+    showSpellProgress(updated);
+    const status = updated.done.find(row => row.item.word === item.word);
+    const next = button(updated.next ? "下一个" : "查看结果",() => {
+      renderQuestion(spellingPlan(),true);
+    },"primary spell-next");
+    const feedback = node("div","","feedback " + status.group);
+    feedback.setAttribute("role","status");
+    const messages = {
+      correct:status.mastered ? "拼写正确 · 已掌握" : "拼写正确 · 会写",
+      near:"意思对、拼写待改进",
+      wrong:"待加强 · "+entry.error,
+      unsure:"待加强 · 先看拆分再写"
+    };
+    feedback.append(node("strong",messages[entry.result]),node("span",dueLabel(status.due)));
+    form.remove();
+    if (entry.result === "correct") {
+      root.append(node("p",item.word,"spell-solution"),feedback,next);
       next.focus();
-      return;
-    }
-    const copyLabel = node("label","照着拼写打一遍");
-    copyLabel.htmlFor = "spellCopy";
-    const copy = node("input","");
-    copy.id = copyLabel.htmlFor;
-    copy.type = "text";
-    copy.autocapitalize = "none";
-    copy.autocomplete = "off";
-    copy.spellcheck = false;
-    copy.lang = "en";
-    const check = button("确认",() => {
-      if (normalize(copy.value) !== item.word) {
-        copy.setCustomValidity("请照上方的答案拼写。");
-        copy.reportValidity();
-        return;
+    } else {
+      if (answer) {
+        const tip = entry.near ? " · "+nearHint(answer,item.word) : "";
+        feedback.append(node("span","你写了 "+answer+tip,"spell-typed"));
       }
-      next.hidden = false;
-      copy.readOnly = check.disabled = true;
-      next.focus();
-    });
-    copy.addEventListener("input",() => copy.setCustomValidity(""));
-    copy.addEventListener("keydown",event => {
-      if (event.key === "Enter") {event.preventDefault();check.click();}
-    });
-    const hint = node("p",spellingBreakdown(item) || item.word,"meaning");
-    hint.lang = "en";
-    form.insertBefore(hint,next);
-    form.insertBefore(copyLabel,next);
-    form.insertBefore(copy,next);
-    form.insertBefore(check,next);
-    copy.focus();
+      root.append(feedback);
+      next.hidden = true;
+      showCorrection(root,item,next);
+    }
   }
   form.addEventListener("submit",event => {
     event.preventDefault();
@@ -593,7 +777,31 @@ function renderQuestion() {
     }
     grade(answer);
   });
-  input.addEventListener("input",() => input.setCustomValidity(""));
-  form.append(label,input,submit,unsure,feedback,next);
-  root.append(node("p",item.meaning,"meaning"),button("🔊 听发音",() => speak(item.word),"soft"),form);
+  if (focusInput) input.focus();
+}
+
+function setupSpellGoal() {
+  const settings = $("spellSettings");
+  const toggle = $("spellGoalToggle");
+  const goal = $("spellGoal");
+  function setOpen(open) {
+    settings.hidden = !open;
+    toggle.setAttribute("aria-expanded",String(open));
+    if (open) goal.value = spellingPlan().goal;
+  }
+  toggle.addEventListener("click",() => setOpen(settings.hidden));
+  for (const preset of $("goalPresets").children) {
+    preset.addEventListener("click",() => {
+      goal.value = preset.dataset.count;
+      settings.requestSubmit();
+    });
+  }
+  settings.addEventListener("submit",event => {
+    event.preventDefault();
+    if (!settings.reportValidity()) return;
+    state.spellGoal = {day:day(),count:goal.valueAsNumber,at:new Date().toISOString()};
+    persist();
+    setOpen(false);
+    refreshSpelling();
+  });
 }

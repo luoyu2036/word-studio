@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#202342">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -56,9 +56,27 @@
 </details>
 </section>
 <section id="spell" aria-labelledby="spellHeading" hidden>
-<div class="section-head"><h2 id="spellHeading">默写</h2><span id="spellCount"></span></div>
+<div class="section-head">
+<h2 id="spellHeading">默写</h2>
+<button type="button" id="spellGoalToggle" class="soft" aria-controls="spellSettings" aria-expanded="false">设置今日词数</button>
+</div>
+<form id="spellSettings" class="card" hidden>
+<label for="spellGoal">今天想默写几个词？</label>
+<div class="actions" id="goalPresets">
+<button type="button" data-count="3">3 个</button>
+<button type="button" data-count="6">6 个</button>
+<button type="button" data-count="10">10 个</button>
+<button type="button" data-count="15">15 个</button>
+</div>
+<div class="actions goal-input">
+<input id="spellGoal" type="number" min="1" max="9999" step="1" required inputmode="numeric" enterkeyhint="done" placeholder="自定词数">
+<button type="submit" class="primary">应用</button>
+</div>
+<p class="hint">只调整今天，明天恢复 6 个。每个词每天计一次。</p>
+</form>
+<div id="spellMeter"><span id="spellCount" aria-live="polite"></span><progress id="spellProgress" aria-label="今日默写进度"></progress></div>
 <div class="card" id="spellCard"></div>
-<p class="hint">写对的词会在之后的默写中再次出现。可在「词库与进度」查看状态和下次日期。</p>
+<div id="spellGroups" class="card spelling-groups"></div>
 </section>
 <section id="review" aria-labelledby="reviewHeading" hidden>
 <div class="section-head"><h2 id="reviewHeading">认读复习</h2><span id="reviewCount"></span></div>
@@ -84,8 +102,7 @@
 <button id="homeConnect" type="button" class="primary">回家同步</button>
 <p id="homeSyncStatus" role="status" class="hint" hidden></p></div>
 
-<div class="card"><h3>默写巩固</h3><div id="spellingConsolidating"></div></div>
-<div class="card"><h3>熟练单词库</h3><p class="hint">每个练习日只看第一次无提示默写。最近最多 5 个练习日里，至少 4 天完全写对、正确率至少 80%，最近一次完全写对，且最近两次写对相隔至少 7 天，才进入熟练单词库。</p><div id="spellingMastered"></div></div>
+<div class="card spelling-groups" id="librarySpellGroups"></div>
 <div class="card"><h3>导入的学习记录</h3><div id="lessonHistory"></div></div>
 <div class="card"><h3>错词记录</h3><div id="errors"></div></div>
 </section>

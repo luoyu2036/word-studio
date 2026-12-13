@@ -1,9 +1,14 @@
 "use strict";
 const prefix = "word-studio-";
-const cacheName = prefix + "public-8";
+const cacheName = prefix + "public-9";
 const offlineAssets = ["./","./index.html","./app.css","./app.js","./study.js","./home-sync.js","./manifest.webmanifest","./icon-192.png","./icon-512.png","./icon-maskable.png"];
 const lessonWords = ["use","open","stop","check","help","need","work","start","make","change","try","fix","machine"];
 offlineAssets.push(...lessonWords.flatMap(word => ["","-slow","-example","-example-slow"].map(suffix => "./audio/" + word + suffix + ".wav")));
+const contextWords = ["adjust","again","ask","broken","check","clean","close","come","connect","door","drink","eat","filter","find","give","go","hot","install","keep","light","look","machine","on","power","read","remove","replace","reset","say","sensor","sleep","then","wait"];
+for (const word of contextWords) {
+  if (!lessonWords.includes(word)) offlineAssets.push("./audio/" + word + ".wav");
+  offlineAssets.push("./audio/" + word + "-context.wav");
+}
 self.addEventListener("install",event => {
   event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(offlineAssets.map(path => new Request(path,{cache:"reload"})))).then(() => self.skipWaiting()));
 });
