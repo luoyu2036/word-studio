@@ -5,6 +5,16 @@
 #learnOptions{margin-bottom:0}
 #learnOptions .soft{grid-column:1/-1}
 #learnCard .meaning{margin:4px 0 0;color:var(--violet);font-size:1.4rem}
+.list-bar,.word-count{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.list-bar{margin-bottom:9px}
+#learnSource{background-color:white;border-color:var(--edge);color:var(--violet);font-size:.93rem;font-weight:650;max-width:100%;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%)}
+#learnStep{color:var(--muted);font-size:.91rem;font-variant-numeric:tabular-nums}
+#learnEmpty button{margin-top:15px;width:100%}
+#learnTotals{padding:12px 16px;margin-top:14px}
+#learnTotals summary{color:var(--violet);cursor:pointer;font-weight:600;font-size:.94rem}
+.word-count{padding:8px 0;border-top:1px solid var(--edge)}
+.word-count:first-child{margin-top:10px}
+.word-count .hint{margin:0}
 *{box-sizing:border-box}
 body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.6 system-ui,"Microsoft YaHei","PingFang SC",sans-serif}
 [hidden]{display:none!important}

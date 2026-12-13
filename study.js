@@ -96,7 +96,8 @@ function attemptDay(row) {
   return row.studyDay ?? day(new Date(row.at));
 }
 function studiedDays() {
-  return new Set([...state.attempts.map(attemptDay),...state.lessons.filter(row => !row.pending).map(row => Date.parse(row.date)/86400000)]);
+  return new Set([...state.attempts.map(attemptDay),...state.listPractice.map(attemptDay),
+    ...state.lessons.filter(row => !row.pending).map(row => Date.parse(row.date)/86400000)]);
 }
 function streak() {
   const dates = studiedDays();
@@ -140,22 +141,153 @@ function renderSunday() {
 function refreshBadge() {
   $("dueCount").hidden = true;
 }
+let selectedList = null;
+let learnDay = null;
+let replay = null;
 let revealedWord = "";
-function renderLearn() {
-  replan();
-  const available = newQueue();
-  const next = available[0];
+let displayedTurn = "";
+
+// The same card can be answered on two devices before they sync.
+// A word counts only once in a given list and round.
+function learningCounts() {
+  const counts = new Map();
+  const seen = new Set();
+  function count(word) {
+    counts.set(word,(counts.get(word) || 0)+1);
+  }
+  for (const row of state.attempts) if (row.mode === "learn") count(row.word);
+  for (const row of state.listPractice) {
+    const key = [row.date,Boolean(row.regular),row.round,row.word].join("/");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    count(row.word);
+  }
+  return counts;
+}
+
+function listProgress(date,words,regular) {
+  const rounds = new Map();
+  function record(number,row) {
+    if (!rounds.has(number)) rounds.set(number,{answers:new Map(),finished:false});
+    const round = rounds.get(number);
+    const previous = round.answers.get(row.word);
+    if (!previous || Date.parse(previous.at) <= Date.parse(row.at)) round.answers.set(row.word,row);
+    // A later addition to the day's list must not undo a completed pass.
+    if (row.finished) round.finished = true;
+  }
+  if (regular) {
+    for (const row of state.attempts) {
+      if (row.mode === "learn" && row.studyDay === Date.parse(date)/86400000) record(1,row);
+    }
+  }
+  for (const row of state.listPractice) {
+    if (row.date === date && Boolean(row.regular) === regular) record(row.round,row);
+  }
+  let number = 1;
+  let completed = 0;
+  for (const [index,round] of rounds) {
+    number = Math.max(number,index);
+    if (words.every(word => round.answers.has(word))) round.finished = true;
+    if (round.finished) completed++;
+  }
+  const last = rounds.get(number);
+  const answers = last?.answers || new Map();
+  const remaining = words.filter(word => !answers.has(word));
+  const repeat = replay?.date === date && replay.regular === regular && replay.number === number+1;
+  if (last?.finished && (repeat || remaining.length)) {
+    return {number:number+1,completed,answers:new Map(),next:remaining[0] || words[0]};
+  }
+  return {number,completed,answers,next:remaining[0]};
+}
+
+function learningPlan() {
+  const today = dateLabel(day());
+  const date = selectedList ?? today;
+  if (date && state.studyLists[date]) {
+    const words = state.studyLists[date];
+    return {date,words,regular:false,...listProgress(date,words,false)};
+  }
   const done = dailyRows("learn");
+  const words = [...new Set(done.map(row => row.word))];
+  const available = newQueue();
+  if (available.length || !words.length) {
+    return {date:today,regular:true,number:1,completed:0,next:available[0]?.word,
+      words:words.concat(available.map(item => item.word)),answers:new Map(done.map(row => [row.word,row]))};
+  }
+  return {date:today,words,regular:true,...listProgress(today,words,true)};
+}
+
+function renderLearnSource(plan) {
+  const source = $("learnSource");
+  const today = dateLabel(day());
+  const dates = Object.keys(state.studyLists).sort().reverse();
+  source.hidden = !dates.length;
+  source.replaceChildren();
+  for (const date of dates) {
+    const label = date === today ? "今日词单" : date + " 词单";
+    const option = node("option",label + " · " + state.studyLists[date].length + " 词");
+    option.value = date;
+    source.append(option);
+  }
+  const regular = node("option","常规新词");
+  regular.value = "";
+  source.append(regular);
+  source.value = plan.regular ? "" : plan.date;
+}
+
+function renderListCounts(plan) {
+  const counts = learningCounts();
+  $("learnTotals").hidden = !plan.words.length;
+  const rows = $("learnWordCounts");
+  rows.replaceChildren();
+  for (const word of plan.words) {
+    const line = node("div","","word-count");
+    line.append(node("strong",word),node("span","累计 " + (counts.get(word) || 0) + " 次","hint"));
+    rows.append(line);
+  }
+}
+
+function renderListEnd(plan) {
+  const root = $("learnEmpty");
+  const unsure = [...plan.answers.values()].filter(row => row.result === "unsure").map(row => row.word);
+  root.replaceChildren(node("h3","已学完第 " + plan.number + " 遍"),
+    node("p","记住了 " + (plan.answers.size-unsure.length) + " 个 · 还不熟 " + unsure.length + " 个"));
+  if (unsure.length) root.append(node("p",unsure.join("、"),"hint"));
+  root.append(button("再学一遍",() => {
+    replay = {date:plan.date,regular:plan.regular,number:plan.number+1};
+    renderLearn();
+  },"primary"));
+}
+
+function renderLearn() {
+  if (learnDay !== null && learnDay !== day()) {
+    selectedList = replay = null;
+  }
+  learnDay = day();
+  if (!state.studyLists[selectedList ?? dateLabel(learnDay)]) replan();
+  const plan = learningPlan();
+  renderLearnSource(plan);
+  renderListCounts(plan);
+  const next = plan.next;
+  const turn = [plan.date,plan.regular,plan.number,next].join("/");
+  if (turn !== displayedTurn) revealedWord = "";
+  displayedTurn = turn;
   $("learnCard").hidden = !next;
   $("learnControls").hidden = true;
   $("learnEmpty").hidden = Boolean(next);
-  $("learnCount").textContent = next ? "今日已学 " + done.length + " / " + (done.length+available.length) : "";
+  $("learnCount").textContent = plan.words.length ? "已完成 " + plan.completed + " 遍" : "";
+  $("learnStep").hidden = !next;
+  $("learnStep").textContent = "第 " + plan.number + " 遍 · " + (plan.answers.size+1) + " / " + plan.words.length;
   $("learnProgress").hidden = !next;
-  $("learnProgress").max = Math.max(1,done.length+available.length);
-  $("learnProgress").value = done.length;
+  $("learnProgress").max = Math.max(1,plan.words.length);
+  $("learnProgress").value = plan.answers.size;
+  $("learnNote").textContent = plan.regular && plan.number === 1 ?
+    "选好后进入下一词，明天开始认读复习。" : "选好后记录本次学习，保留原来的复习安排。";
   if (!next) {
     revealedWord = "";
-    if (queue().length) {
+    if (plan.completed) {
+      renderListEnd(plan);
+    } else if (queue().length) {
       $("learnEmpty").replaceChildren(node("p","先完成今天的认读，再决定是否学新词。"),button("开始认读",() => show("review"),"primary"));
     } else {
       completeStudy($("learnEmpty"));
@@ -166,19 +298,17 @@ function renderLearn() {
         $("learnEmpty").append(node("p","词库里没有待学词了。","hint"),
           button("添加待学词",() => { show("library"); $("wordPaste").focus(); },"soft"));
       }
-      const unsure = done.filter(row => row.result === "unsure").map(row => row.word);
-      if (unsure.length) $("learnEmpty").append(node("p","明天再认一遍 · " + unsure.join("、"),"hint"));
     }
     return;
   }
-  learnIndex = state.words.findIndex(item => item.word === next.word);
-  const item = displayWord(next);
+  learnIndex = state.words.findIndex(item => item.word === next);
+  const item = displayWord(state.words[learnIndex]);
   if (revealedWord !== item.word) revealedWord = "";
   for (const field of ["word","ipa","chunks","meaning","example","translation"]) $(field).textContent = item[field];
   $("exampleBlock").hidden = !item.example;
   const options = $("learnOptions");
   function reveal(answer) {
-    if ($("word").textContent !== item.word) return;
+    if (turn !== displayedTurn) return;
     revealedWord = item.word;
     options.hidden = $("learnPrompt").hidden = true;
     $("meaning").hidden = $("learnControls").hidden = false;
@@ -205,15 +335,25 @@ function renderLearn() {
   options.append(button("直接看答案",() => reveal(),"soft"));
 }
 function finishLearning(result) {
-  const selected = newQueue()[0];
-  if (!selected || selected.word !== revealedWord || selected.word !== state.words[learnIndex]?.word) {
+  const plan = learningPlan();
+  const word = plan.next;
+  if (learnDay !== day() || !word || word !== revealedWord ||
+      displayedTurn !== [plan.date,plan.regular,plan.number,word].join("/")) {
     renderLearn();
     return;
   }
-  schedule(selected.word,result === "known" ? 1 : 0);
   revealedWord = "";
-  state.attempts.push({word:selected.word,entered:result === "known" ? "记住了" : "还不熟",at:new Date().toISOString(),
-    mode:"learn",error:null,studyDay:day(),result});
+  replay = null;
+  const at = new Date().toISOString();
+  if (plan.regular && plan.number === 1) {
+    schedule(word,result === "known" ? 1 : 0);
+    state.attempts.push({word,entered:result === "known" ? "记住了" : "还不熟",at,
+      mode:"learn",error:null,studyDay:day(),result});
+  } else {
+    state.listPractice.push({date:plan.date,round:plan.number,word,at,result,
+      ...(plan.regular ? {regular:true} : {}),
+      ...(plan.answers.size+1 === plan.words.length ? {finished:true} : {})});
+  }
   persist();
   renderLearn();
 }
@@ -247,7 +387,10 @@ function renderRecognition() {
   $("reviewCount").textContent = "今日 " + dailyRows("recognition","learn").length + "/" + sessionLimit;
   if (!nextWord) {
     if (newQueue().length) {
-      root.append(node("h3","今天的认读已完成"),button("继续今天的新词",() => show("learn"),"primary"));
+      root.append(node("h3","今天的认读已完成"),button("继续常规新词",() => {
+        selectedList = "";
+        show("learn");
+      },"primary"));
     } else {
       completeStudy(root);
     }

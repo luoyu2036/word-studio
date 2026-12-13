@@ -30,8 +30,12 @@
 </nav>
 <section id="learn" aria-labelledby="learnHeading">
 <div class="section-head"><h2 id="learnHeading">学新词</h2><span id="learnCount"></span></div>
-<progress id="learnProgress" aria-label="今日新词进度" hidden></progress>
-<div id="learnEmpty" class="card" hidden></div>
+<div class="list-bar">
+<select id="learnSource" aria-label="选择学习词单" hidden></select>
+<span id="learnStep" aria-live="polite" hidden></span>
+</div>
+<progress id="learnProgress" aria-label="本遍已学单词数" hidden></progress>
+<div id="learnEmpty" class="card" aria-live="polite" hidden></div>
 <article id="learnCard" class="card">
 <h3 id="word" class="word" lang="en"></h3>
 <div class="phonetics"><span id="ipa" lang="en"></span><span id="chunks" lang="en" hidden></span></div>
@@ -44,8 +48,12 @@
 </article>
 <div id="learnControls" hidden>
 <div class="actions controls"><button id="unsure">还不熟</button><button id="remembered" class="primary">记住了</button></div>
-<p class="hint">选好后进入下一词，明天开始认读复习。</p>
+<p class="hint" id="learnNote"></p>
 </div>
+<details id="learnTotals" class="card" hidden>
+<summary>查看每个词的累计学习次数</summary>
+<div id="learnWordCounts"></div>
+</details>
 </section>
 <section id="spell" aria-labelledby="spellHeading" hidden>
 <div class="section-head"><h2 id="spellHeading">默写</h2><span id="spellCount"></span></div>
@@ -54,7 +62,7 @@
 </section>
 <section id="review" aria-labelledby="reviewHeading" hidden>
 <div class="section-head"><h2 id="reviewHeading">认读复习</h2><span id="reviewCount"></span></div>
-<p class="description">先认读，答完再学新词。每天最多做 12 道认读和新词题。</p>
+<p class="description">认读和常规新词每天合计最多 12 题。今日词单可在「学新词」里反复练习。</p>
 <div class="card" id="reviewCard"></div>
 </section>
 <section id="reading" aria-labelledby="readingHeading" hidden><h2 id="readingHeading">短文</h2><div id="readingPassages"></div></section>

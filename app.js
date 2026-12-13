@@ -26,7 +26,7 @@ const focusWords = new Set(["help","change","start","try"]);
 const initial = () => ({
   words:seed.map(makeWord),
   cards:{},
-  attempts:[], lessons:[], learning:{}, accent:"en-US"
+  attempts:[], lessons:[], learning:{}, accent:"en-US", studyLists:{}, listPractice:[]
 });
 const normalize = text => text.trim().normalize("NFKC").toLowerCase().replace(/’/g, "'");
 let state = initial();
@@ -65,6 +65,36 @@ function persist() {
     $("storage").hidden = false;
     return false;
   }
+}
+function mergeStudyLists(previous, incoming) {
+  const lists = {...previous};
+  for (const [date,words] of Object.entries(incoming)) {
+    lists[date] = [...new Set([...(lists[date] || []), ...words])];
+  }
+  return lists;
+}
+function validateLists({studyLists = {},listPractice = []},names) {
+  function validDate(date) {
+    return /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) &&
+      dateLabel(Date.parse(date)/86400000) === date;
+  }
+  if (!studyLists || typeof studyLists !== "object" || Array.isArray(studyLists) || !Array.isArray(listPractice)) {
+    throw Error("词单格式有误。");
+  }
+  for (const [date,words] of Object.entries(studyLists)) {
+    if (!validDate(date) || !Array.isArray(words) || !words.length || words.some(word => !names.has(word))) {
+      throw Error("词单日期或单词有误。");
+    }
+  }
+  const records = listPractice.map(({date,round,word,at,result,regular = false,finished = false}) => {
+    if (!validDate(date) || !Number.isInteger(round) || round < 1 || round > 999999 ||
+        !names.has(word) || typeof at !== "string" || !Number.isFinite(Date.parse(at)) ||
+        !["known","unsure"].includes(result) || typeof regular !== "boolean" || typeof finished !== "boolean") {
+      throw Error("词单练习记录有误。");
+    }
+    return {date,round,word,at,result,...(regular ? {regular} : {}),...(finished ? {finished} : {})};
+  });
+  return {studyLists:mergeStudyLists({},studyLists),listPractice:records};
 }
 function validate(payload) {
   if (payload?.format !== storageKey) throw Error("请选择本练习册导出的 JSON 备份。");
@@ -114,7 +144,8 @@ function validate(payload) {
     (!item.last_studied_at || Number.isFinite(Date.parse(item.last_studied_at))) &&
     Number.isInteger(item.error_count) && item.error_count >= 0
   ).map(([word,item]) => [word,{last_studied_at:item.last_studied_at,error_count:item.error_count}]));
-  return {words:cleanWords,cards:cleanCards,attempts:cleanAttempts,lessons:cleanLessons,learning,accent};
+  return {words:cleanWords,cards:cleanCards,attempts:cleanAttempts,lessons:cleanLessons,learning,accent,
+    ...validateLists(payload.data,names)};
 }
 function validateLessons(rows) {
   if (!Array.isArray(rows)) throw Error("学习记录格式有误。");
@@ -157,7 +188,12 @@ function mergeImport(payload) {
   if (payload.format === lessonFormat) {
     const lessons = validateLessons(payload.lessons);
     if (!lessons.length || new Set(lessons.map(row => row.word+" "+row.date)).size !== lessons.length) throw Error("导入文件没有词条或有重复词条。");
-    incoming = {words:[...new Map(lessons.map(row => [row.word,makeWord([row.word,row.meaning])])).values()], cards:{}, attempts:[], lessons};
+    const studyLists = {};
+    for (const row of lessons) {
+      if (!row.pending) (studyLists[row.date] ??= []).push(row.word);
+    }
+    incoming = {words:[...new Map(lessons.map(row => [row.word,makeWord([row.word,row.meaning])])).values()],
+      cards:{}, attempts:[], lessons,studyLists,listPractice:[]};
     lessonOnly = true;
   } else {
     incoming = validate(payload);
@@ -213,7 +249,9 @@ function mergeImport(payload) {
       error_count: Math.max(existing?.error_count || 0,meta.error_count)
     },enumerable:true,writable:true,configurable:true});
   }
-  state = {...state,words:[...words.values()],cards,attempts,lessons,learning};
+  const studyLists = mergeStudyLists(state.studyLists,incoming.studyLists);
+  const practice = new Map([...state.listPractice,...incoming.listPractice].map(row => [JSON.stringify(row),row]));
+  state = {...state,words:[...words.values()],cards,attempts,lessons,learning,studyLists,listPractice:[...practice.values()]};
   return {added,merged:incoming.words.length - added};
 }
 
@@ -320,6 +358,13 @@ function show(tab) {
   if (tab === "reading") renderReading();
 }
 const equipmentExamples = new Map([
+  ["connect",["/kəˈnekt/","con·nect","Connect the power.","接通电源。"]],
+  ["install",["/ɪnˈstɔːl/","in·stall","Install the sensor.","安装传感器。"]],
+  ["replace",["/rɪˈpleɪs/","re·place","Replace the filter.","更换过滤器。"]],
+  ["machine",["/məˈʃiːn/","ma·chin·e","Stop the machine.","停下机器。"]],
+  ["door",["/dɔː/","do·or","Open the door.","打开门。"]],
+  ["check",["/tʃek/","ch·eck","Check the sensor.","检查传感器。"]],
+  ["sensor",["/ˈsensə/","sens·or","The sensor is broken.","传感器坏了。"]],
   ["hot",["/hɒt/","h·ot","The machine is hot.","机器很烫。"]],
   ["clean",["/kliːn/","cl·ean","Clean the sensor.","清洁传感器。"]],
   ["filter",["/ˈfɪltə/","fil·ter","Replace the filter.","更换过滤器。"]],
@@ -411,10 +456,16 @@ function download(name, text, type) {
 }
 function teacherText() {
   const lines = ["单词练习册 · 学习进度","词库 " + state.words.length + " 词",""];
+  const counts = learningCounts();
   for (const item of state.words) {
     const card = own(state.cards,item.word) ? state.cards[item.word] : null;
     const review = card ? card.due === null ? "已完成复习" : "复习日期 " + dateLabel(card.due) : "未加入复习";
-    lines.push(item.word + "\t" + item.meaning + "\t" + review);
+    lines.push([item.word,item.meaning,review,"学新词累计 " + (counts.get(item.word) || 0) + " 次"].join("\t"));
+  }
+  lines.push("","词单学习遍数");
+  for (const [date,words] of Object.entries(state.studyLists)) {
+    const progress = listProgress(date,words,false);
+    lines.push([date,"已完成 " + progress.completed + " 遍",words.join("、")].join("\t"));
   }
   lines.push("","导入的学习记录");
   for (const row of state.lessons) lines.push([row.date,row.word,row.meaning,row.recognition,row.spellingResult,
@@ -438,6 +489,12 @@ $("speakExample").addEventListener("click",() => speak(displayWord(state.words[l
 $("slowExample").addEventListener("click",() => speak(displayWord(state.words[learnIndex]).example,true));
 $("remembered").addEventListener("click",() => finishLearning("known"));
 $("unsure").addEventListener("click",() => finishLearning("unsure"));
+$("learnSource").addEventListener("change",event => {
+  selectedList = event.target.value;
+  replay = null;
+  revealedWord = "";
+  renderLearn();
+});
 $("newWordLimit").value = newWordLimit;
 $("newWordLimit").addEventListener("change",() => {
   const limit = Number($("newWordLimit").value);
@@ -487,6 +544,7 @@ $("importFile").addEventListener("change",async event => {
 document.addEventListener("visibilitychange",() => {
   if (document.hidden) return;
   refreshBadge();
+  if (page === "learn" && learnDay !== day()) renderLearn();
   if (page === "review" && !activeDue && queue().length) renderRecognition();
   renderSunday();
 });
