@@ -25,7 +25,7 @@ function dailyRows(...modes) {
 }
 function learned(word) {
   return own(state.cards,word) || state.lessons.some(row => row.word === word && !row.pending) ||
-    state.attempts.some(row => row.word === word && (row.mode === "learn" || row.mode === "recognition"));
+    state.attempts.some(row => row.word === word);
 }
 function recognized(word) {
   return state.attempts.some(row => row.word === word && row.mode === "recognition" && !row.error && row.result !== "unsure") ||
@@ -111,8 +111,8 @@ function completeStudy(root, modes = ["recognition","learn"]) {
   const quiz = rows.filter(row => row.mode !== "learn");
   const right = quiz.filter(row => ["correct","near"].includes(row.result)).length;
   const fresh = new Set(rows.filter(row => row.mode === "learn" && row.result === "known").map(row => row.word)).size;
-  root.replaceChildren(node("h3","今天已完成"),node("p","这次答对 " + right + "/" + quiz.length +
-    " · 新记住 " + fresh + " 个 · 连续学习 " + streak() + " 天"));
+  root.replaceChildren(node("h3","今天已完成"),node("p",(quiz.length ? "这次答对 " + right + "/" + quiz.length + " · " : "") +
+    "新记住 " + fresh + " 个 · 连续学习 " + streak() + " 天"));
 }
 function weeklyRetention(start,end) {
   const first = new Map();
@@ -140,13 +140,21 @@ function renderSunday() {
 function refreshBadge() {
   $("dueCount").hidden = true;
 }
+let revealedWord = "";
 function renderLearn() {
   replan();
-  const next = newQueue()[0];
-  $("learnCard").hidden = $("learnControls").hidden = !next;
+  const available = newQueue();
+  const next = available[0];
+  const done = dailyRows("learn");
+  $("learnCard").hidden = !next;
+  $("learnControls").hidden = true;
   $("learnEmpty").hidden = Boolean(next);
-  $("learnCount").textContent = next ? "今日第 " + (dailyRows("learn").length+1) + " 个" : "";
+  $("learnCount").textContent = next ? "今日已学 " + done.length + " / " + (done.length+available.length) : "";
+  $("learnProgress").hidden = !next;
+  $("learnProgress").max = Math.max(1,done.length+available.length);
+  $("learnProgress").value = done.length;
   if (!next) {
+    revealedWord = "";
     if (queue().length) {
       $("learnEmpty").replaceChildren(node("p","先完成今天的认读，再决定是否学新词。"),button("开始认读",() => show("review"),"primary"));
     } else {
@@ -154,26 +162,56 @@ function renderLearn() {
       const reviews = dailyRows("recognition");
       if (reviews.length && reviews.filter(row => row.result === "correct").length/reviews.length < .7) {
         $("learnEmpty").append(node("p","今天认读正确率低于 70%，新词留到下次。","hint"));
+      } else if (!state.words.some(item => !learned(item.word))) {
+        $("learnEmpty").append(node("p","词库里没有待学词了。","hint"),
+          button("添加待学词",() => { show("library"); $("wordPaste").focus(); },"soft"));
       }
+      const unsure = done.filter(row => row.result === "unsure").map(row => row.word);
+      if (unsure.length) $("learnEmpty").append(node("p","明天再认一遍 · " + unsure.join("、"),"hint"));
     }
     return;
   }
   learnIndex = state.words.findIndex(item => item.word === next.word);
   const item = displayWord(next);
+  if (revealedWord !== item.word) revealedWord = "";
   for (const field of ["word","ipa","chunks","meaning","example","translation"]) $(field).textContent = item[field];
   $("exampleBlock").hidden = !item.example;
-  $("translation").hidden = !item.translation;
+  const options = $("learnOptions");
+  function reveal(answer) {
+    if ($("word").textContent !== item.word) return;
+    revealedWord = item.word;
+    options.hidden = $("learnPrompt").hidden = true;
+    $("meaning").hidden = $("learnControls").hidden = false;
+    $("translation").hidden = !item.translation;
+    $("learnResult").textContent = answer == null ? "中文意思" :
+      answer === item.meaning ? "选对了" : "正确意思";
+    $("learnResult").hidden = false;
+  }
   const breakdown = spellingBreakdown(item);
   $("spellingBreakdown").textContent = breakdown;
   $("spellingBreakdownRow").hidden = !breakdown;
+  if (revealedWord) {
+    reveal();
+    return;
+  }
+  $("meaning").hidden = $("translation").hidden = $("learnResult").hidden = true;
+  options.hidden = $("learnPrompt").hidden = false;
+  options.replaceChildren();
+  const choices = choicesFor(item);
+  $("learnPrompt").textContent = choices.length > 1 ? "猜一猜，它是什么意思？" : "先想想它的意思";
+  if (choices.length > 1) {
+    for (const choice of choices) options.append(button(choice,() => reveal(choice)));
+  }
+  options.append(button("直接看答案",() => reveal(),"soft"));
 }
 function finishLearning(result) {
   const selected = newQueue()[0];
-  if (!selected || selected.word !== state.words[learnIndex]?.word) {
+  if (!selected || selected.word !== revealedWord || selected.word !== state.words[learnIndex]?.word) {
     renderLearn();
     return;
   }
   schedule(selected.word,result === "known" ? 1 : 0);
+  revealedWord = "";
   state.attempts.push({word:selected.word,entered:result === "known" ? "记住了" : "还不熟",at:new Date().toISOString(),
     mode:"learn",error:null,studyDay:day(),result});
   persist();

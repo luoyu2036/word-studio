@@ -78,6 +78,7 @@ function receiveHomeProgress(incoming, accepted) {
     return;
   }
   if (page === "library") renderLibrary();
+  if (page === "learn") renderLearn();
   if (page === "reading") renderReading();
   if (page === "review" && !activeDue && queue().length) renderRecognition();
   message("homeSyncStatus","已与家里的电脑同步 · " + state.words.length + " 词");

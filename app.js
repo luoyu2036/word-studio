@@ -319,12 +319,25 @@ function show(tab) {
   if (tab === "library") renderLibrary();
   if (tab === "reading") renderReading();
 }
+const equipmentExamples = new Map([
+  ["hot",["/hɒt/","h·ot","The machine is hot.","机器很烫。"]],
+  ["clean",["/kliːn/","cl·ean","Clean the sensor.","清洁传感器。"]],
+  ["filter",["/ˈfɪltə/","fil·ter","Replace the filter.","更换过滤器。"]],
+  ["then",["/ðen/","th·en","Then start the machine.","然后启动机器。"]]
+]);
 function displayWord(item) {
   const word = {...item};
   const history = state.lessons.filter(row => row.word === item.word && row.edits)
     .sort((a,b) => a.date.localeCompare(b.date));
   for (const {edits} of history) Object.assign(word,edits);
   if (word.example !== item.example) word.translation = "";
+  if (equipmentExamples.has(word.word)) {
+    const [ipa,chunks,example,translation] = equipmentExamples.get(word.word);
+    word.ipa ||= ipa;
+    word.chunks ||= chunks;
+    word.example ||= example;
+    if (word.example === example) word.translation ||= translation;
+  }
   return word;
 }
 function spellingBreakdown(item) {
@@ -362,7 +375,7 @@ function renderLibrary() {
       node("p",record.date + " · 认读 " + record.recognition + " · 拼写 " + record.spellingResult +
       (record.variants.length ? " · 历史拼法 " + record.variants.join("、") : "") +
       (record.note ? " · " + record.note : ""),"hint"));
-    if (record.pending) row.append(node("p","待学 · 未计入已学词","hint"));
+    if (record.pending) row.append(node("p",learned(record.word) ? "导入时待学 · 现已学习" : "待学 · 未计入已学词","hint"));
     if (record.edits?.chunks) row.append(node("p","拆分记拼写 · " + record.word + " = " + record.edits.chunks,"hint"));
     history.append(row);
   }

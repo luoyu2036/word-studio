@@ -30,17 +30,22 @@
 </nav>
 <section id="learn" aria-labelledby="learnHeading">
 <div class="section-head"><h2 id="learnHeading">学新词</h2><span id="learnCount"></span></div>
+<progress id="learnProgress" aria-label="今日新词进度" hidden></progress>
 <div id="learnEmpty" class="card" hidden></div>
 <article id="learnCard" class="card">
-<div class="label">单词</div>
 <h3 id="word" class="word" lang="en"></h3>
 <div class="phonetics"><span id="ipa" lang="en"></span><span id="chunks" lang="en" hidden></span></div>
 <p id="spellingBreakdownRow" class="hint" hidden>拆分记拼写 <strong id="spellingBreakdown" lang="en"></strong></p>
-<p id="meaning" class="meaning"></p>
 <div class="actions"><button id="speakWord" class="soft">🔊 听单词</button><button id="slowWord">慢速</button></div>
 <div class="example" id="exampleBlock"><div class="label">例句</div><p id="example" lang="en"></p><p id="translation" class="translation"></p><div class="actions"><button id="speakExample" class="soft">🔊 听例句</button><button id="slowExample">慢速</button></div></div>
+<p id="learnPrompt"></p>
+<div id="learnOptions" class="recognition-options"></div>
+<div aria-live="polite"><p id="learnResult" class="label" hidden></p><p id="meaning" class="meaning" hidden></p></div>
 </article>
-<div id="learnControls" class="actions controls"><button id="unsure">还不熟</button><button id="remembered" class="primary">记住了</button></div>
+<div id="learnControls" hidden>
+<div class="actions controls"><button id="unsure">还不熟</button><button id="remembered" class="primary">记住了</button></div>
+<p class="hint">选好后进入下一词，明天开始认读复习。</p>
+</div>
 </section>
 <section id="spell" aria-labelledby="spellHeading" hidden>
 <div class="section-head"><h2 id="spellHeading">默写</h2><span id="spellCount"></span></div>
