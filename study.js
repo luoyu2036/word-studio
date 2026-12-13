@@ -249,24 +249,68 @@ function renderRecognition() {
   if (isDifficult(item.word)) root.append(node("p","难点词","hint"));
   root.append(title,button("🔊 听发音",() => speak(item.word),"soft"),node("p","选择正确的中文意思","hint"),options,feedback,next);
 }
+function spellingHistories() {
+  const histories = new Map();
+  for (const row of state.attempts) {
+    if (row.mode !== "spell" || !["correct","near","wrong","unsure"].includes(row.result) ||
+        !Number.isInteger(row.studyDay)) continue;
+    if (!histories.has(row.word)) histories.set(row.word,new Map());
+    const days = histories.get(row.word);
+    const first = days.get(row.studyDay);
+    // Later attempts may follow feedback. Only the first attempt on each day measures recall.
+    if (!first || Date.parse(row.at) < Date.parse(first.at)) days.set(row.studyDay,row);
+  }
+  return histories;
+}
+function spellingStatus(days) {
+  const recent = Array.from(days?.values() || []).sort((a,b) => b.studyDay-a.studyDay).slice(0,5);
+  const correct = recent.filter(row => row.result === "correct");
+  const last = recent[0];
+  const mastered = last?.result === "correct" && correct.length >= 4 &&
+    correct.length / recent.length >= .8 && correct[0].studyDay-correct[1].studyDay >= 7;
+  return {last,mastered,correct:correct.length,total:recent.length};
+}
+function spellingDue({last,mastered}) {
+  if (!last) return null;
+  const interval = (isDifficult(last.word) ? difficultDays : recognitionDays)[last.level] ?? 60;
+  if (last.result === "wrong" || last.result === "unsure") return last.studyDay+1;
+  if (last.result === "near") return last.studyDay+Math.min(3,Math.max(1,interval));
+  return last.studyDay+(mastered ? Math.max(14,interval) : Math.min(7,Math.max(1,interval)));
+}
 function spellCandidates() {
   const today = day();
   const rows = dailyRows("spell");
-  const last = new Map();
-  for (const row of state.attempts) {
-    if (row.mode !== "spell" || !Number.isInteger(row.level)) continue;
-    if (!last.has(row.word) || row.at >= last.get(row.word).at) last.set(row.word,row);
-  }
+  const histories = spellingHistories();
   return state.words.filter(({word}) => {
-    if (!recognized(word)) return false;
-    const item = last.get(word);
-    const count = rows.filter(row => row.word === word).length;
-    if (count) return count < 2 && isDifficult(word) && item?.result !== "correct";
-    return !item || (item.nextDue !== null && item.nextDue <= today);
-  }).sort((a,b) => {
-    const repetitions = word => rows.filter(row => row.word === word).length;
-    return repetitions(a.word)-repetitions(b.word) || Number(isDifficult(b.word))-Number(isDifficult(a.word));
-  }).map(item => ({item,last:last.get(item.word)}));
+    return recognized(word) || histories.has(word);
+  }).map(item => {
+    const status = spellingStatus(histories.get(item.word));
+    return {item,last:status.last,due:spellingDue(status),
+      count:rows.filter(row => row.word === item.word).length,difficult:isDifficult(item.word)};
+  }).filter(({last,due,count,difficult}) => count ?
+    count < 2 && difficult && last?.result !== "correct" : due === null || due <= today
+  ).sort((a,b) => a.count-b.count || Number(b.difficult)-Number(a.difficult) ||
+    (a.due ?? today)-(b.due ?? today));
+}
+function renderSpellingLibrary() {
+  const histories = spellingHistories();
+  const consolidating = $("spellingConsolidating");
+  const mastered = $("spellingMastered");
+  consolidating.replaceChildren();
+  mastered.replaceChildren();
+  for (const word of state.words) {
+    const status = spellingStatus(histories.get(word.word));
+    if (!status.last) continue;
+    const item = displayWord(word);
+    const row = node("div","","error-entry");
+    const label = status.mastered ? "熟练" : status.last.result === "correct" ? "巩固中" : "待加强";
+    row.append(node("strong",item.word + " · " + item.meaning),node("p",label + " · 最近 " +
+      status.total + " 个练习日首次默写写对 " + status.correct + " 次 · 下次 " +
+      dateLabel(spellingDue(status)),"hint"));
+    (status.mastered ? mastered : consolidating).append(row);
+  }
+  if (!consolidating.children.length) consolidating.append(node("p","暂无默写记录。","hint"));
+  if (!mastered.children.length) mastered.append(node("p","达到熟练标准的词会出现在这里。","hint"));
 }
 function renderQuestion() {
   const root = $("spellCard");
@@ -299,21 +343,28 @@ function renderQuestion() {
   next.hidden = true;
   function grade(answer) {
     if (submit.disabled) return;
-    if (dailyRows("spell").length >= spellLimit) {
+    const current = spellCandidates().find(candidate => candidate.item.word === item.word);
+    if (dailyRows("spell").length >= spellLimit || !current || current.count !== selected.count ||
+        current.last?.at !== selected.last?.at) {
       renderQuestion();
       return;
     }
     const near = answer !== null && oneSpellingEdit(answer,item.word);
     const result = answer === null ? "unsure" : answer === item.word ? "correct" : near ? "near" : "wrong";
-    const level = nextLevel(selected.last?.level || 0,result);
+    const level = current.count ? current.last?.level || 0 : nextLevel(current.last?.level || 0,result);
     const error = result === "wrong" ? classify(answer,item.word) : null;
-    state.attempts.push({word:item.word,entered:answer ?? "不会",at:new Date().toISOString(),mode:"spell",error,
-      ...(near ? {near:true} : {}),studyDay:day(),result,level,nextDue:nextDate(item.word,level)});
+    const entry = {word:item.word,entered:answer ?? "不会",at:new Date().toISOString(),mode:"spell",error,
+      ...(near ? {near:true} : {}),studyDay:day(),result,level,nextDue:null};
+    state.attempts.push(entry);
+    const status = spellingStatus(spellingHistories().get(item.word));
+    if (level < 7) entry.nextDue = spellingDue(status);
     persist();
     input.readOnly = submit.disabled = unsure.disabled = true;
     feedback.hidden = false;
     feedback.classList.toggle("wrong",result === "wrong");
-    feedback.textContent = result === "correct" ? "拼写正确。" :
+    feedback.textContent = result === "correct" ? (current.count ? "这次练习拼写正确。" :
+      "拼写正确。" + (status.mastered ? "已进入熟练单词库。" : "巩固中。")) +
+      "下次默写 " + dateLabel(spellingDue(status)) + "。" :
       (result === "near" ? "意思对、拼写待改进。" : result === "unsure" ? "看过答案再练一次。" : "正确拼写如下。");
     if (result === "correct") {
       next.hidden = false;

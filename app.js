@@ -347,6 +347,7 @@ function renderReading() {
   }
 }
 function renderLibrary() {
+  renderSpellingLibrary();
   $("libraryCount").textContent = state.words.length + " 个单词";
   const errors = state.attempts.filter(item => item.error);
   const correct = state.attempts.filter(item => item.result ?
