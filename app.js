@@ -26,7 +26,7 @@ const focusWords = new Set(["help","change","start","try"]);
 const initial = () => ({
   words:seed.map(makeWord),
   cards:{},
-  attempts:[], lessons:[], learning:{}, accent:"en-US", studyLists:{}, listPractice:[], spellGoal:null
+  attempts:[], lessons:[], learning:{}, accent:"en-US", studyLists:{}, listPractice:[], spellGoal:null, spellPractice:[]
 });
 const normalize = text => text.trim().normalize("NFKC").toLowerCase().replace(/’/g, "'");
 let state = initial();
@@ -96,6 +96,17 @@ function validateLists({studyLists = {},listPractice = []},names) {
   });
   return {studyLists:mergeStudyLists({},studyLists),listPractice:records};
 }
+function validateSpellPractice(rows = [],names) {
+  if (!Array.isArray(rows)) throw Error("默写加练记录有误。");
+  return rows.map(({word,studyDay,round,at,entered,result}) => {
+    if (!names.has(word) || !Number.isInteger(studyDay) || studyDay < 0 || studyDay > 999999 ||
+        !Number.isInteger(round) || round < 1 || round > 999999 ||
+        typeof at !== "string" || !Number.isFinite(Date.parse(at)) ||
+        typeof entered !== "string" || !entered.trim() || entered.length > 1000 ||
+        !["correct","near","wrong","unsure"].includes(result)) throw Error("默写加练记录有误。");
+    return {word,studyDay,round,at,entered,result};
+  });
+}
 function validateSpellGoal(goal) {
   if (goal == null) return null;
   if (!Number.isInteger(goal.day) || goal.day < 0 || goal.day > 999999 ||
@@ -158,7 +169,8 @@ function validate(payload) {
     Number.isInteger(item.error_count) && item.error_count >= 0
   ).map(([word,item]) => [word,{last_studied_at:item.last_studied_at,error_count:item.error_count}]));
   return {words:cleanWords,cards:cleanCards,attempts:cleanAttempts,lessons:cleanLessons,learning,accent,
-    ...validateLists(payload.data,names),spellGoal:validateSpellGoal(payload.data.spellGoal)};
+    ...validateLists(payload.data,names),spellGoal:validateSpellGoal(payload.data.spellGoal),
+    spellPractice:validateSpellPractice(payload.data.spellPractice,names)};
 }
 function validateLessons(rows) {
   if (!Array.isArray(rows)) throw Error("学习记录格式有误。");
@@ -263,8 +275,12 @@ function mergeImport(payload) {
     },enumerable:true,writable:true,configurable:true});
   }
   const studyLists = mergeStudyLists(state.studyLists,incoming.studyLists);
-  const practice = new Map([...state.listPractice,...incoming.listPractice].map(row => [JSON.stringify(row),row]));
-  state = {...state,words:[...words.values()],cards,attempts,lessons,learning,studyLists,listPractice:[...practice.values()],
+  function mergePractice(previous,added = []) {
+    return [...new Map([...previous,...added].map(row => [JSON.stringify(row),row])).values()];
+  }
+  state = {...state,words:[...words.values()],cards,attempts,lessons,learning,studyLists,
+    listPractice:mergePractice(state.listPractice,incoming.listPractice),
+    spellPractice:mergePractice(state.spellPractice,incoming.spellPractice),
     spellGoal:latestSpellGoal(state.spellGoal,incoming.spellGoal)};
   return {added,merged:incoming.words.length - added};
 }
@@ -369,8 +385,7 @@ function show(tab) {
   if (tab === "learn") renderLearn();
   if (tab === "spell") {
     setGoalOpen(false);
-    if (spellView?.graded && !$("spellCopy")) renderQuestion();
-    else refreshSpelling();
+    refreshSpelling(!$("spellCopy"));
     const field = $("spellAnswer") || $("spellCopy");
     if (navigator.userActivation?.isActive || !window.matchMedia("(pointer: coarse)").matches) {
       field?.focus({preventScroll:true});
@@ -567,6 +582,13 @@ function teacherText() {
   for (const attempt of state.attempts) {
     lines.push([new Date(attempt.at).toLocaleString("zh-CN"),attempt.mode === "recognition" ? "认读" : attempt.mode === "review" ? "复习" : attempt.mode === "learn" ? "学新词" : "默写",attempt.word,attempt.entered,attempt.near ? "意思对、拼写待改进" : attempt.error || (attempt.result === "unsure" ? "不确定" : "正确")].join("\t"));
   }
+  if (state.spellPractice.length) {
+    const labels = {correct:"写对",near:"差一点",wrong:"写错",unsure:"不会"};
+    lines.push("","默写加练（单独统计）");
+    for (const row of state.spellPractice) {
+      lines.push([dateLabel(row.studyDay),"第 "+row.round+" 轮",row.word,row.entered,labels[row.result]].join("\t"));
+    }
+  }
   return "\uFEFF" + lines.join("\n");
 }
 // Mobile browsers may shrink either the layout or just the visible viewport.
@@ -684,7 +706,7 @@ document.addEventListener("visibilitychange",() => {
   if (document.hidden) return;
   refreshBadge();
   if (page === "learn" && learnDay !== day()) renderLearn();
-  if (page === "spell") refreshSpelling();
+  if (page === "spell") refreshSpelling(!spellView);
   if (page === "review" && !activeDue && queue().length) renderRecognition();
   renderSunday();
 });

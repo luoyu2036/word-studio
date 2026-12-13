@@ -109,6 +109,7 @@ progress::-webkit-progress-value{background:var(--violet);border-radius:8px}
 #spellCard input::placeholder{font-size:1rem;letter-spacing:normal}
 .spell-actions{display:grid;grid-template-columns:1fr 2fr}
 .spell-next,.spell-correction button{width:100%}
+#spellCard h3 + .spell-next{margin:12px 0 4px}
 #spellCard .feedback{gap:4px 10px;font-size:.94rem;line-height:1.4;margin:12px 0}
 #spellCard .feedback span{font-size:.875rem}
 .feedback.weak{background:#ffede8;color:#91391f}

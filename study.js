@@ -100,6 +100,7 @@ function attemptDay(row) {
 }
 function studiedDays() {
   return new Set([...state.attempts.map(attemptDay),...state.listPractice.map(attemptDay),
+    ...state.spellPractice.map(attemptDay),
     ...state.lessons.filter(row => !row.pending).map(row => Date.parse(row.date)/86400000)]);
 }
 function streak() {
@@ -524,20 +525,25 @@ function useStarterWords() {
     !Object.keys(state.studyLists).length && state.attempts.every(row => row.mode === "spell");
 }
 
+function canDictate(entry,starter) {
+  if (entry.mastered) return false;
+  const word = entry.item.word;
+  return recognized(word) || (entry.last && !entry.last.reported) ||
+    (starter && seed.some(([name]) => name === word));
+}
+
 function spellCandidates(entries = spellingEntries()) {
   const today = day();
   const weak = [], known = [], fresh = [];
   const starter = useStarterWords();
   let completed = 0;
   for (const entry of entries) {
-    const {item,last,due,group} = entry;
+    const {last,due,group} = entry;
     if (last?.studyDay === today && !last.reported) {
       completed++;
       continue;
     }
-    if (entry.mastered) continue;
-    if (!recognized(item.word) && (!last || last.reported) &&
-        !(starter && seed.some(([word]) => word === item.word))) continue;
+    if (!canDictate(entry,starter)) continue;
     if (due !== null && due > today) continue;
     if (!last) fresh.push(entry);
     else if (group === "weak" || group === "near") weak.push(entry);
@@ -568,6 +574,54 @@ function spellingPlan() {
   const available = spellCandidates(entries);
   return {today,entries,done,goal,capacity:done.length+available.length,
     next:done.length < goal && available.length ? available[0] : null};
+}
+
+// Only opening dictation or explicitly continuing starts another round.
+// A background sync can resume a round, but cannot start one by itself.
+function dictationPlan(enter = false) {
+  const plan = spellingPlan();
+  if (plan.next) return plan;
+  const starter = useStarterWords();
+  const pool = plan.entries.filter(entry => canDictate(entry,starter));
+  if (!pool.length) return plan;
+  const limit = Math.min(plan.goal,pool.length);
+  const answers = new Map();
+  const latest = new Map();
+  let round = 0;
+  for (const row of state.spellPractice) {
+    if (row.studyDay !== plan.today) continue;
+    if (row.round > round) {
+      round = row.round;
+      answers.clear();
+    }
+    const prior = latest.get(row.word);
+    if (!prior || row.at > prior.at) latest.set(row.word,row);
+    if (row.round === round && (!answers.has(row.word) || row.at < answers.get(row.word).at)) {
+      answers.set(row.word,row);
+    }
+  }
+  const continuing = spellView?.day === plan.today && !spellView.graded && spellView.round === round+1;
+  if (!round || answers.size >= limit) {
+    if (enter || continuing) {
+      round++;
+      answers.clear();
+    } else {
+      return {...plan,canContinue:true,round,answers,limit};
+    }
+  }
+  function priority(entry) {
+    const extra = latest.get(entry.item.word);
+    const result = extra?.result ?? entry.last?.result;
+    const attemptedToday = entry.last?.studyDay === plan.today && !entry.last.reported;
+    if ((extra || attemptedToday) && (result === "wrong" || result === "unsure")) return -1;
+    if (result === "wrong" || result === "unsure") return 0;
+    if (result === "near") return 1;
+    if (extra) return 4;
+    return entry.due === null || entry.due <= plan.today ? 2 : 3;
+  }
+  const remaining = pool.filter(entry => !answers.has(entry.item.word));
+  remaining.sort((a,b) => priority(a)-priority(b) || (a.due ?? plan.today)-(b.due ?? plan.today));
+  return {...plan,round,answers,limit,next:remaining[0]};
 }
 
 function dueLabel(due) {
@@ -622,10 +676,13 @@ function showSpellProgress(plan) {
   }
   message("spellCapacity",plan.goal > plan.capacity && plan.capacity > 0 ?
     "今天可练 "+plan.capacity+" 个词，含已完成的词。其他词会在到期后出现。" : "");
-  const limit = Math.max(plan.done.length,Math.min(plan.goal,plan.capacity));
-  $("spellCount").textContent = limit ? "已默写 "+plan.done.length+" / "+limit+" 词" : "今天暂无到期词";
+  const count = plan.round ? plan.answers.size : plan.done.length;
+  const limit = plan.round ? plan.limit : Math.max(count,Math.min(plan.goal,plan.capacity));
+  const title = plan.round ? "加练第 "+plan.round+" 轮 · " : "已默写 ";
+  $("spellCount").textContent = limit ? title+count+" / "+limit+" 词" : "今天暂无到期词";
   $("spellProgress").max = Math.max(1,limit);
-  $("spellProgress").value = plan.done.length;
+  $("spellProgress").value = count;
+  message("extraNote",plan.round && plan.next ? "加练单独记录，保留首次默写成绩和复习安排。" : "");
   $("spellStarter").hidden = !plan.next || !useStarterWords();
 }
 
@@ -634,12 +691,20 @@ function renderSpellSummary(root,plan) {
   const right = done.filter(row => row.last.result === "correct").length;
   const near = done.filter(row => row.group === "near").length;
   const weak = done.filter(row => row.group === "weak");
-  root.replaceChildren(node("h3",done.length ? "今天已完成" : "今天暂无默写任务"));
+  const title = plan.round ? "加练第 "+plan.round+" 轮已完成" : done.length ? "今天已完成" : "今天暂无默写任务";
+  root.replaceChildren(node("h3",title));
+  if (plan.round) {
+    const correct = [...plan.answers.values()].filter(row => row.result === "correct").length;
+    root.append(node("p","本轮写对 "+correct+" / "+plan.answers.size+" 个"));
+  }
+  if (plan.canContinue) {
+    root.append(button("继续默写",() => renderQuestion(dictationPlan(true),true),"primary spell-next"));
+  }
   if (done.length) {
-    root.append(node("p","独立写对 "+right+" 个 · 差一点 "+near+" 个 · 待加强 "+weak.length+" 个"));
+    root.append(node("p","今日首答 · 写对 "+right+" 个 · 差一点 "+near+" 个 · 待加强 "+weak.length+" 个","hint"));
     if (weak.length) root.append(node("p","明天再练 · "+weak.map(row => row.item.word).join("、"),"hint"));
   }
-  if (plan.capacity < plan.goal) {
+  if (plan.capacity < plan.goal && !plan.canContinue) {
     const dates = plan.entries.filter(row => row.due > plan.today && (!row.last.reported || recognized(row.item.word)))
       .map(row => row.due);
     const note = dates.length ? dueLabel(Math.min(...dates)) :
@@ -650,10 +715,10 @@ function renderSpellSummary(root,plan) {
 
 let spellView = null;
 
-function refreshSpelling() {
-  const plan = spellingPlan();
+function refreshSpelling(enter = false) {
+  const plan = dictationPlan(enter);
   if (spellView?.day === plan.today &&
-      (spellView.graded || (plan.next && spellView.word === plan.next.item.word))) {
+      ((spellView.graded && !enter) || (!spellView.graded && spellView.round === plan.round && spellView.word === plan.next?.item.word))) {
     // Do not replace a typed answer or an unfinished correction during sync.
     showSpellProgress(plan);
     return;
@@ -665,6 +730,7 @@ function spellingInput(id,placeholder) {
   const input = node("input","");
   input.id = id;
   input.type = "text";
+  input.maxLength = 1000;
   input.inputMode = "text";
   input.autocapitalize = "none";
   input.autocomplete = "off";
@@ -678,11 +744,17 @@ function spellingInput(id,placeholder) {
   return input;
 }
 
-function saveSpelling(item,answer,selected) {
+function saveSpelling(item,answer,selected,round = 0) {
   const result = answer === null ? "unsure" : answer === item.word ? "correct" :
     oneSpellingEdit(answer,item.word) ? "near" : "wrong";
-  const level = result === "unsure" ? 1 : Math.min(6,nextLevel(selected.last?.level || 0,result));
   const error = result === "wrong" ? classify(answer,item.word) : null;
+  if (round) {
+    state.spellPractice.push({word:item.word,studyDay:day(),round,at:new Date().toISOString(),
+      entered:answer ?? "不会",result});
+    persist();
+    return {result,error,near:result === "near"};
+  }
+  const level = result === "unsure" ? 1 : Math.min(6,nextLevel(selected.last?.level || 0,result));
   const entry = {word:item.word,entered:answer ?? "不会",at:new Date().toISOString(),mode:"spell",error,
     ...(result === "near" ? {near:true} : {}),studyDay:day(),result,level,nextDue:null};
   state.attempts.push(entry);
@@ -725,7 +797,7 @@ function showCorrection(root,item,next) {
   copy.focus();
 }
 
-function renderQuestion(plan = spellingPlan(),focusInput = false) {
+function renderQuestion(plan = dictationPlan(),focusInput = false) {
   const root = $("spellCard");
   showSpellProgress(plan);
   const selected = plan.next;
@@ -735,7 +807,7 @@ function renderQuestion(plan = spellingPlan(),focusInput = false) {
     return;
   }
   const item = displayWord(selected.item);
-  const view = {word:item.word,day:plan.today,graded:false};
+  const view = {word:item.word,day:plan.today,round:plan.round,graded:false};
   spellView = view;
   const prompt = node("div","","spell-prompt");
   const listen = button("听发音",() => speak(item.word),"soft");
@@ -754,18 +826,18 @@ function renderQuestion(plan = spellingPlan(),focusInput = false) {
   root.replaceChildren(prompt,form);
   function grade(answer) {
     if (view !== spellView || view.graded) return;
-    const current = spellingPlan();
-    if (view.day !== current.today || current.next?.item.word !== item.word) {
+    const current = dictationPlan();
+    if (view.day !== current.today || view.round !== current.round || current.next?.item.word !== item.word) {
       renderQuestion(current);
       return;
     }
     view.graded = true;
-    const entry = saveSpelling(item,answer,current.next);
-    const updated = spellingPlan();
+    const entry = saveSpelling(item,answer,current.next,view.round);
+    const updated = dictationPlan();
     showSpellProgress(updated);
-    const status = updated.done.find(row => row.item.word === item.word);
+    const status = updated.entries.find(row => row.item.word === item.word);
     const next = button(updated.next ? "下一个" : "查看结果",() => {
-      renderQuestion(spellingPlan(),true);
+      renderQuestion(dictationPlan(),true);
     },"primary spell-next");
     const feedback = node("div","","feedback " + status.group);
     feedback.setAttribute("role","status");
@@ -776,7 +848,7 @@ function renderQuestion(plan = spellingPlan(),focusInput = false) {
       unsure:"待加强 · 先看拆分再写"
     };
     feedback.append(node("strong",messages[entry.result]));
-    if (!status.mastered) feedback.append(node("span",dueLabel(status.due)));
+    if (!view.round && !status.mastered) feedback.append(node("span",dueLabel(status.due)));
     form.remove();
     if (entry.result === "correct") {
       root.append(node("p",item.word,"spell-solution"),feedback,next);
