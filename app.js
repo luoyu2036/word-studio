@@ -367,7 +367,15 @@ function show(tab) {
   }
   refreshBadge();
   if (tab === "learn") renderLearn();
-  if (tab === "spell") refreshSpelling();
+  if (tab === "spell") {
+    setGoalOpen(false);
+    if (spellView?.graded && !$("spellCopy")) renderQuestion();
+    else refreshSpelling();
+    const field = $("spellAnswer") || $("spellCopy");
+    if (navigator.userActivation?.isActive || !window.matchMedia("(pointer: coarse)").matches) {
+      field?.focus({preventScroll:true});
+    }
+  }
   if (tab === "review") renderRecognition();
   renderSunday();
   if (tab === "library") renderLibrary();
@@ -543,7 +551,8 @@ function teacherText() {
     const card = own(state.cards,item.word) ? state.cards[item.word] : null;
     const review = card ? card.due === null ? "已完成复习" : "复习日期 " + dateLabel(card.due) : "未加入复习";
     const entry = writing.get(item.word);
-    const status = entry.group ? spellingLabels[entry.group]+" · 下次默写 "+dateLabel(entry.due) : "尚未默写";
+    const status = entry.mastered ? "掌握组" : entry.group ?
+      spellingLabels[entry.group]+" · 下次默写 "+dateLabel(entry.due) : "尚未默写";
     lines.push([item.word,item.meaning,review,"学新词累计 " + (counts.get(item.word) || 0) + " 次",status].join("\t"));
   }
   lines.push("","词单学习遍数");
@@ -564,14 +573,17 @@ function teacherText() {
 function setupWritingView() {
   const viewport = window.visualViewport;
   const compact = window.matchMedia("(max-width: 760px), (max-height: 520px), (pointer: coarse)");
+  let restingHeight = window.innerHeight;
   let pending = false;
   function alignInput() {
     pending = false;
     const field = document.activeElement;
     const editing = compact.matches && field?.matches("input:not([type=file]),textarea") && !field.readOnly;
-    document.body.classList.toggle("writing",Boolean(editing));
-    if (!editing) return;
     const height = viewport?.height ?? window.innerHeight;
+    if (!editing) restingHeight = window.innerHeight;
+    const keyboard = height < restingHeight-80 || height <= 520;
+    document.body.classList.toggle("writing",Boolean(editing && keyboard));
+    if (!editing) return;
     const top = viewport?.offsetTop ?? 0;
     const bottom = top+height;
     const card = field.closest("#spellCard, #spellSettings");
@@ -682,6 +694,9 @@ if ("serviceWorker" in navigator && isSecureContext) {
     message("offlineStatus","已准备好离线使用");
   }).catch(() => message("offlineStatus","离线下载未完成，请联网刷新重试。"));
 }
-show("review");
+window.addEventListener("hashchange",() => {
+  if (location.hash === "#spell") show("spell");
+});
+show(location.hash === "#spell" ? "spell" : "review");
 
 

@@ -58,9 +58,9 @@
 <section id="spell" aria-labelledby="spellHeading" hidden>
 <div class="section-head">
 <h2 id="spellHeading">默写</h2>
-<span id="spellGoalStatus" role="status"></span>
+<button type="button" id="spellGoalStatus" class="soft" aria-controls="spellSettings" aria-expanded="false">设置词量</button>
 </div>
-<form id="spellSettings" class="card">
+<form id="spellSettings" class="card" hidden>
 <div class="actions goal-input">
 <label for="spellGoal">今日词量</label>
 <input id="spellGoal" type="number" min="1" max="9999" step="1" required inputmode="numeric" enterkeyhint="done" aria-describedby="spellGoalStatus">
@@ -77,7 +77,7 @@
 </form>
 <div id="spellMeter"><span id="spellCount" aria-live="polite"></span><progress id="spellProgress" aria-label="今日默写进度"></progress></div>
 <div class="card" id="spellCard"></div>
-<div id="spellGroups" class="card spelling-groups"></div>
+<p id="spellStarter" class="hint" hidden>这台设备还没有认读记录，先用内置词练习。</p>
 </section>
 <section id="review" aria-labelledby="reviewHeading" hidden>
 <div class="section-head"><h2 id="reviewHeading">认读复习</h2><span id="reviewCount"></span></div>

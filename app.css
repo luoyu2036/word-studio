@@ -83,6 +83,9 @@ nav button{white-space:nowrap;font-size:clamp(.875rem,3.6vw,.95rem)}
 nav{grid-template-columns:repeat(4,minmax(0,1fr)) minmax(76px,1.5fr)}
 
 /* Dictation */
+#spellGoalStatus{font-size:.94rem;padding:7px 12px}
+#spellGoalStatus::after{content:" ▾"}
+#spellGoalStatus[aria-expanded=true]::after{content:" ▴"}
 #spellSettings{margin:0 0 12px;padding:12px 14px}
 #goalPresets{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:9px}
 #goalPresets button{padding-inline:3px}
