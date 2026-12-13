@@ -58,21 +58,22 @@
 <section id="spell" aria-labelledby="spellHeading" hidden>
 <div class="section-head">
 <h2 id="spellHeading">默写</h2>
-<button type="button" id="spellGoalToggle" class="soft" aria-controls="spellSettings" aria-expanded="false">设置今日词数</button>
+<span id="spellGoalStatus" role="status"></span>
 </div>
-<form id="spellSettings" class="card" hidden>
-<label for="spellGoal">今天想默写几个词？</label>
+<form id="spellSettings" class="card">
+<div class="actions goal-input">
+<label for="spellGoal">今日词量</label>
+<input id="spellGoal" type="number" min="1" max="9999" step="1" required inputmode="numeric" enterkeyhint="done" aria-describedby="spellGoalStatus">
+<span>个</span>
+<button type="submit" class="primary">设置</button>
+</div>
 <div class="actions" id="goalPresets">
 <button type="button" data-count="3">3 个</button>
 <button type="button" data-count="6">6 个</button>
 <button type="button" data-count="10">10 个</button>
 <button type="button" data-count="15">15 个</button>
 </div>
-<div class="actions goal-input">
-<input id="spellGoal" type="number" min="1" max="9999" step="1" required inputmode="numeric" enterkeyhint="done" placeholder="自定词数">
-<button type="submit" class="primary">应用</button>
-</div>
-<p class="hint">只调整今天，明天恢复 6 个。每个词每天计一次。</p>
+<p id="spellCapacity" class="hint" hidden></p>
 </form>
 <div id="spellMeter"><span id="spellCount" aria-live="polite"></span><progress id="spellProgress" aria-label="今日默写进度"></progress></div>
 <div class="card" id="spellCard"></div>

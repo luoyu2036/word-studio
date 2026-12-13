@@ -599,8 +599,13 @@ function renderSpellingLibrary(root = $("librarySpellGroups"),entries = spelling
 }
 
 function showSpellProgress(plan) {
-  $("spellGoalToggle").textContent = "今日目标 "+plan.goal+" 个 ▾";
-  if ($("spellSettings").hidden) $("spellGoal").value = plan.goal;
+  $("spellGoalStatus").textContent = "今日目标 "+plan.goal+" 个";
+  if (document.activeElement !== $("spellGoal")) $("spellGoal").value = plan.goal;
+  for (const preset of $("goalPresets").children) {
+    preset.setAttribute("aria-pressed",String(Number(preset.dataset.count) === plan.goal));
+  }
+  message("spellCapacity",plan.goal > plan.capacity && plan.capacity > 0 ?
+    "今天可练 "+plan.capacity+" 个词，含已完成的词。其他词会在到期后出现。" : "");
   const limit = Math.max(plan.done.length,Math.min(plan.goal,plan.capacity));
   $("spellCount").textContent = limit ? "已默写 "+plan.done.length+" / "+limit+" 词" : "今天暂无到期词";
   $("spellProgress").max = Math.max(1,limit);
@@ -782,14 +787,8 @@ function renderQuestion(plan = spellingPlan(),focusInput = false) {
 
 function setupSpellGoal() {
   const settings = $("spellSettings");
-  const toggle = $("spellGoalToggle");
   const goal = $("spellGoal");
-  function setOpen(open) {
-    settings.hidden = !open;
-    toggle.setAttribute("aria-expanded",String(open));
-    if (open) goal.value = spellingPlan().goal;
-  }
-  toggle.addEventListener("click",() => setOpen(settings.hidden));
+  goal.addEventListener("focus",() => goal.select());
   for (const preset of $("goalPresets").children) {
     preset.addEventListener("click",() => {
       goal.value = preset.dataset.count;
@@ -800,8 +799,9 @@ function setupSpellGoal() {
     event.preventDefault();
     if (!settings.reportValidity()) return;
     state.spellGoal = {day:day(),count:goal.valueAsNumber,at:new Date().toISOString()};
-    persist();
-    setOpen(false);
+    const saved = persist();
+    goal.blur();
     refreshSpelling();
+    if (saved) $("spellGoalStatus").textContent = "今天已设为 "+state.spellGoal.count+" 个";
   });
 }

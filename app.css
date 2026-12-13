@@ -83,12 +83,13 @@ nav button{white-space:nowrap;font-size:clamp(.875rem,3.6vw,.95rem)}
 nav{grid-template-columns:repeat(4,minmax(0,1fr)) minmax(76px,1.5fr)}
 
 /* Dictation */
-#spellGoalToggle{font-size:.94rem;padding:7px 12px}
-#spellSettings{margin-top:0}
-#goalPresets{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:10px 0}
+#spellSettings{margin:0 0 12px;padding:12px 14px}
+#goalPresets{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:9px}
 #goalPresets button{padding-inline:3px}
+#goalPresets button[aria-pressed=true]{background:var(--light);border-color:var(--violet)}
+.goal-input{gap:8px}
 .goal-input input,#newWordLimit{border-radius:10px;border:1px solid #aaa4c2;padding:9px 12px;font:inherit;background:white;color:var(--ink)}
-.goal-input input{min-width:0;flex:1;width:0}
+.goal-input input{min-width:0;flex:1;width:0;padding:7px 4px;text-align:center;font-size:1.15rem;font-weight:650}
 #newWordLimit{max-width:100%}
 #spellMeter{display:flex;align-items:center;gap:14px;margin-bottom:12px;font-size:.9rem;color:var(--muted);font-variant-numeric:tabular-nums}
 #spellProgress{flex:1;min-width:0;height:8px;accent-color:var(--violet);border:0;border-radius:8px}
