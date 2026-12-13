@@ -13,6 +13,7 @@
 <title>单词练习册</title>
 <script defer src="./study.js"></script>
 <script defer src="./app.js"></script>
+<script defer src="./home-sync.js"></script>
 </head>
 <body>
 <header><div class="shell top">
@@ -63,6 +64,11 @@
 <div class="card"><h3>学习进度</h3><p id="progressSummary"></p>
 <div class="actions"><button id="exportJson" class="soft">导出 JSON 备份</button><button id="exportText">导出老师版 TXT</button><button id="importJson">导入 JSON</button><input type="file" id="importFile" accept=".json,application/json" hidden></div>
 <p id="backupHint" class="hint">学习进度保存在这个浏览器。导入 JSON 会合并已有记录。</p></div>
+<div class="card"><h3>回家同步</h3>
+<label for="homePairing">第一次使用，粘贴你原来的 Wi-Fi 配对链接</label>
+<input id="homePairing" type="url" autocomplete="off" placeholder="家里的 Wi-Fi 配对链接">
+<button id="homeConnect" type="button" class="primary">回家同步</button>
+<p id="homeSyncStatus" role="status" class="hint" hidden></p></div>
 
 <div class="card"><h3>导入的学习记录</h3><div id="lessonHistory"></div></div>
 <div class="card"><h3>错词记录</h3><div id="errors"></div></div>

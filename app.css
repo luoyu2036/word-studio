@@ -65,3 +65,5 @@ nav button{white-space:nowrap;font-size:clamp(.875rem,3.6vw,.95rem)}
 .reading-passage{white-space:pre-line;line-height:1.8}
 
 nav{grid-template-columns:repeat(4,minmax(0,1fr)) minmax(76px,1.5fr)}
+
+#homePairing{display:block;width:100%;margin:8px 0;padding:10px;font:inherit;border:1px solid var(--edge);border-radius:8px}

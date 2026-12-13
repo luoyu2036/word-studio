@@ -1,7 +1,7 @@
 "use strict";
 const prefix = "word-studio-";
-const cacheName = prefix + "public-4";
-const offlineAssets = ["./","./index.html","./app.css","./app.js","./study.js","./manifest.webmanifest","./icon-192.png","./icon-512.png","./icon-maskable.png"];
+const cacheName = prefix + "public-5";
+const offlineAssets = ["./","./index.html","./app.css","./app.js","./study.js","./home-sync.js","./manifest.webmanifest","./icon-192.png","./icon-512.png","./icon-maskable.png"];
 const lessonWords = ["use","open","stop","check","help","need","work","start","make","change","try","fix","machine"];
 offlineAssets.push(...lessonWords.flatMap(word => ["","-slow","-example","-example-slow"].map(suffix => "./audio/" + word + suffix + ".wav")));
 self.addEventListener("install",event => {
