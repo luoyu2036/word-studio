@@ -1,0 +1,367 @@
+"use strict";
+
+const recognitionDays = [0,1,3,7,14,30,60];
+const difficultDays = [0,1,2,4,7,14,30];
+const sessionLimit = 12;
+const reviewLimit = 15;
+const spellLimit = 6;
+let newWordLimit = 8;
+try {
+  const limit = Number(localStorage.getItem("word-studio-new-word-limit"));
+  if (Number.isInteger(limit) && limit >= 5 && limit <= 15) newWordLimit = limit;
+} catch {}
+
+function errorTotal(word) {
+  const count = state.attempts.filter(row => row.word === word && row.error).length;
+  const historical = state.lessons.filter(row => row.word === word)
+    .reduce((max,row) => Math.max(max,Number(/错过\s*(\d+)\s*次/.exec(row.note)?.[1] || 0)),0);
+  return Math.max(count,state.learning[word]?.error_count || 0,historical);
+}
+function isDifficult(word) {
+  return focusWords.has(word) || state.lessons.some(row => row.word === word && row.difficult) || errorTotal(word) >= 4;
+}
+function dailyRows(...modes) {
+  return state.attempts.filter(row => row.studyDay === day() && modes.includes(row.mode));
+}
+function learned(word) {
+  return own(state.cards,word) || state.lessons.some(row => row.word === word && !row.pending) ||
+    state.attempts.some(row => row.word === word && (row.mode === "learn" || row.mode === "recognition"));
+}
+function recognized(word) {
+  return state.attempts.some(row => row.word === word && row.mode === "recognition" && !row.error && row.result !== "unsure") ||
+    state.lessons.some(row => row.word === word && ["会","先错后对"].includes(row.recognition));
+}
+function reviewPriority(word) {
+  const row = state.lessons.filter(row => row.word === word && row.priority)
+    .sort((a,b) => b.date.localeCompare(a.date))[0];
+  if (!row) return 6;
+  const since = Date.parse(row.date)/86400000;
+  return state.attempts.some(item => item.word === word && item.mode === "recognition" &&
+    Number.isInteger(item.studyDay) && item.studyDay >= since) ? 6 : row.priority;
+}
+function compareCards(left,right) {
+  return reviewPriority(left.word)-reviewPriority(right.word) || Number(isDifficult(right.word))-Number(isDifficult(left.word)) ||
+    state.cards[left.word].due-state.cards[right.word].due;
+}
+function replan() {
+  const today = day();
+  const waiting = state.words.filter(({word}) => own(state.cards,word) && state.cards[word].due !== null && state.cards[word].due <= today).sort(compareCards);
+  const completed = dailyRows("recognition","learn").length;
+  const todayCapacity = Math.max(0,Math.min(sessionLimit-completed,reviewLimit-dailyRows("recognition").length));
+  let kept = 0;
+  let nextDate = today + 1;
+  const calendar = new Map();
+  for (const card of Object.values(state.cards)) {
+    if (card.due > today) calendar.set(card.due,(calendar.get(card.due) || 0)+1);
+  }
+  let changed = false;
+  for (const {word} of waiting) {
+    const card = state.cards[word];
+    if (today-card.due <= 3 && kept < todayCapacity) {
+      kept++;
+      continue;
+    }
+    while ((calendar.get(nextDate) || 0) >= reviewLimit) nextDate++;
+    state.cards[word] = {...card,due:nextDate};
+    calendar.set(nextDate,(calendar.get(nextDate) || 0)+1);
+    markStudied(word);
+    changed = true;
+  }
+  if (changed) persist();
+}
+function queue() {
+  if (dailyRows("recognition","learn").length >= sessionLimit || dailyRows("recognition").length >= reviewLimit) return [];
+  return state.words.filter(({word}) => own(state.cards,word) && state.cards[word].due !== null && state.cards[word].due <= day()).sort(compareCards);
+}
+function newQueue() {
+  const reviews = dailyRows("recognition");
+  if (queue().length || (reviews.length && reviews.filter(row => row.result === "correct").length / reviews.length < .7)) return [];
+  const available = Math.min(sessionLimit-dailyRows("recognition","learn").length,newWordLimit-dailyRows("learn").length);
+  return available > 0 ? state.words.filter(item => !learned(item.word)).slice(0,available) : [];
+}
+function previousLevel(card) {
+  return card?.scheme === 2 ? card.stage : card?.due === null ? 7 : (card?.stage ?? -1)+1;
+}
+function nextLevel(level,result) {
+  return result === "correct" ? Math.min(7,level+1) : result === "wrong" ? 1 : level;
+}
+function nextDate(word,level) {
+  return level === 7 ? null : day()+Math.max(1,(isDifficult(word) ? difficultDays : recognitionDays)[level]);
+}
+function schedule(word,level) {
+  markStudied(word);
+  state.cards[word] = {stage:level,due:nextDate(word,level),scheme:2};
+}
+function attemptDay(row) {
+  return row.studyDay ?? day(new Date(row.at));
+}
+function studiedDays() {
+  return new Set([...state.attempts.map(attemptDay),...state.lessons.filter(row => !row.pending).map(row => Date.parse(row.date)/86400000)]);
+}
+function streak() {
+  const dates = studiedDays();
+  let cursor = day();
+  if (!dates.has(cursor)) cursor--;
+  let count = 0;
+  while (dates.has(cursor--)) count++;
+  return count;
+}
+function completeStudy(root, modes = ["recognition","learn"]) {
+  const rows = dailyRows(...modes);
+  const quiz = rows.filter(row => row.mode !== "learn");
+  const right = quiz.filter(row => ["correct","near"].includes(row.result)).length;
+  const fresh = new Set(rows.filter(row => row.mode === "learn" && row.result === "known").map(row => row.word)).size;
+  root.replaceChildren(node("h3","今天已完成"),node("p","这次答对 " + right + "/" + quiz.length +
+    " · 新记住 " + fresh + " 个 · 连续学习 " + streak() + " 天"));
+}
+function weeklyRetention(start,end) {
+  const first = new Map();
+  for (const row of state.lessons) {
+    const date = Date.parse(row.date)/86400000;
+    first.set(row.word,Math.min(first.get(row.word) ?? date,date));
+  }
+  for (const row of state.attempts) {
+    const date = attemptDay(row);
+    first.set(row.word,Math.min(first.get(row.word) ?? date,date));
+  }
+  return new Set(state.attempts.filter(row => row.mode === "recognition" && !row.error && row.result !== "unsure" &&
+    attemptDay(row) >= start && attemptDay(row) <= end && attemptDay(row)-first.get(row.word) >= 7).map(row => row.word)).size;
+}
+function renderSunday() {
+  const root = $("weeklyRetention");
+  root.hidden = new Date().getDay() !== 0 || (page !== "review" && page !== "library");
+  if (root.hidden) return;
+  const today = day();
+  const count = weeklyRetention(today-6,today);
+  const previous = weeklyRetention(today-13,today-7);
+  root.replaceChildren(node("h2","每周回顾"),node("p","留存 7 天以上还能答对的词数"),
+    node("p","本周 " + count + " 词 · 上周 " + previous + " 词 · 变化 " + (count > previous ? "+" : "") + (count-previous)));
+}
+function refreshBadge() {
+  $("dueCount").hidden = true;
+}
+function renderLearn() {
+  replan();
+  const next = newQueue()[0];
+  $("learnCard").hidden = $("learnControls").hidden = !next;
+  $("learnEmpty").hidden = Boolean(next);
+  $("learnCount").textContent = next ? "今日第 " + (dailyRows("learn").length+1) + " 个" : "";
+  if (!next) {
+    if (queue().length) {
+      $("learnEmpty").replaceChildren(node("p","先完成今天的认读，再决定是否学新词。"),button("开始认读",() => show("review"),"primary"));
+    } else {
+      completeStudy($("learnEmpty"));
+      const reviews = dailyRows("recognition");
+      if (reviews.length && reviews.filter(row => row.result === "correct").length/reviews.length < .7) {
+        $("learnEmpty").append(node("p","今天认读正确率低于 70%，新词留到下次。","hint"));
+      }
+    }
+    return;
+  }
+  learnIndex = state.words.findIndex(item => item.word === next.word);
+  const item = displayWord(next);
+  for (const field of ["word","ipa","chunks","meaning","example","translation"]) $(field).textContent = item[field];
+  $("exampleBlock").hidden = !item.example;
+  $("translation").hidden = !item.translation;
+  const breakdown = spellingBreakdown(item);
+  $("spellingBreakdown").textContent = breakdown;
+  $("spellingBreakdownRow").hidden = !breakdown;
+}
+function finishLearning(result) {
+  const selected = newQueue()[0];
+  if (!selected || selected.word !== state.words[learnIndex]?.word) {
+    renderLearn();
+    return;
+  }
+  schedule(selected.word,result === "known" ? 1 : 0);
+  state.attempts.push({word:selected.word,entered:result === "known" ? "记住了" : "还不熟",at:new Date().toISOString(),
+    mode:"learn",error:null,studyDay:day(),result});
+  persist();
+  renderLearn();
+}
+function distractorScore(target,other,confused) {
+  if (confused.has(other.word)) return 100;
+  if (oneSpellingEdit(target.word,other.word)) return 30;
+  const prefixes = Math.min(target.word.length,other.word.length);
+  let score = 0;
+  for (let i=0;i<prefixes && target.word[i]===other.word[i];i++) score += 2;
+  for (const letter of new Set(other.meaning)) if (target.meaning.includes(letter)) score += 3;
+  return score;
+}
+function choicesFor(item) {
+  const metadata = state.lessons.filter(row => row.word === item.word);
+  const confuses = new Set(metadata.flatMap(row => row.confuses));
+  const meanings = text => text.split(/[；;、/]/).map(part => part.trim());
+  const synonyms = new Set([item.meaning,...metadata.map(row => row.meaning)].flatMap(meanings));
+  const options = state.words.map(displayWord);
+  if (confuses.has("ear") && !options.some(word => word.word === "ear")) options.push({word:"ear",meaning:"耳朵"});
+  const alternatives = shuffle(options.filter(other => other.word !== item.word &&
+    !meanings(other.meaning).some(part => synonyms.has(part))))
+    .sort((a,b) => distractorScore(item,b,confuses)-distractorScore(item,a,confuses));
+  return shuffle([item.meaning,...[...new Set(alternatives.map(other => other.meaning))].slice(0,3)]);
+}
+function renderRecognition() {
+  replan();
+  const nextWord = queue()[0];
+  const root = $("reviewCard");
+  root.replaceChildren();
+  activeDue = nextWord?.word || null;
+  $("reviewCount").textContent = "今日 " + dailyRows("recognition","learn").length + "/" + sessionLimit;
+  if (!nextWord) {
+    if (newQueue().length) {
+      root.append(node("h3","今天的认读已完成"),button("继续今天的新词",() => show("learn"),"primary"));
+    } else {
+      completeStudy(root);
+    }
+    return;
+  }
+  const item = displayWord(nextWord);
+  const version = JSON.stringify(state.cards[item.word]);
+  const title = node("h3",item.word,"word");
+  title.lang = "en";
+  const options = node("div","","recognition-options");
+  const feedback = node("p","","feedback");
+  feedback.setAttribute("role","status");
+  feedback.hidden = true;
+  const next = button("继续",renderRecognition,"primary");
+  next.hidden = true;
+  const grade = answer => {
+    if (!feedback.hidden) return;
+    if (version !== JSON.stringify(state.cards[item.word]) || !queue().some(row => row.word === item.word)) {
+      renderRecognition();
+      return;
+    }
+    const result = answer === null ? "unsure" : answer === item.meaning ? "correct" : "wrong";
+    markStudied(item.word,result === "wrong");
+    schedule(item.word,nextLevel(previousLevel(state.cards[item.word]),result));
+    state.attempts.push({word:item.word,entered:answer ?? "不确定",at:new Date().toISOString(),mode:"recognition",
+      error:result === "wrong" ? "认读错误" : null,studyDay:day(),result});
+    persist();
+    for (const control of options.children) control.disabled = true;
+    feedback.classList.toggle("wrong",result === "wrong");
+    feedback.textContent = result === "correct" ? "认读正确。" : "正确意思是「" + item.meaning + "」。" +
+      (result === "unsure" ? "保留当前复习级别。" : "");
+    feedback.hidden = next.hidden = false;
+    next.focus();
+  };
+  for (const choice of choicesFor(item)) options.append(button(choice,() => grade(choice)));
+  options.append(button("不确定",() => grade(null)));
+  if (isDifficult(item.word)) root.append(node("p","难点词","hint"));
+  root.append(title,button("🔊 听发音",() => speak(item.word),"soft"),node("p","选择正确的中文意思","hint"),options,feedback,next);
+}
+function spellCandidates() {
+  const today = day();
+  const rows = dailyRows("spell");
+  const last = new Map();
+  for (const row of state.attempts) {
+    if (row.mode !== "spell" || !Number.isInteger(row.level)) continue;
+    if (!last.has(row.word) || row.at >= last.get(row.word).at) last.set(row.word,row);
+  }
+  return state.words.filter(({word}) => {
+    if (!recognized(word)) return false;
+    const item = last.get(word);
+    const count = rows.filter(row => row.word === word).length;
+    if (count) return count < 2 && isDifficult(word) && item?.result !== "correct";
+    return !item || (item.nextDue !== null && item.nextDue <= today);
+  }).sort((a,b) => {
+    const repetitions = word => rows.filter(row => row.word === word).length;
+    return repetitions(a.word)-repetitions(b.word) || Number(isDifficult(b.word))-Number(isDifficult(a.word));
+  }).map(item => ({item,last:last.get(item.word)}));
+}
+function renderQuestion() {
+  const root = $("spellCard");
+  const count = dailyRows("spell").length;
+  const selected = count < spellLimit ? spellCandidates()[0] : null;
+  $("spellCount").textContent = "今日 " + count + "/" + spellLimit;
+  if (!selected) {
+    completeStudy(root,["spell"]);
+    return;
+  }
+  const item = displayWord(selected.item);
+  root.replaceChildren();
+  const form = node("form","");
+  const label = node("label","输入对应的英文");
+  label.htmlFor = "spellAnswer";
+  const input = node("input","");
+  input.type = "text";
+  input.id = label.htmlFor;
+  input.autocapitalize = "none";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.lang = "en";
+  const submit = node("button","检查答案","primary");
+  submit.type = "submit";
+  const unsure = button("不会",() => grade(null),"soft");
+  const feedback = node("p","","feedback");
+  feedback.setAttribute("role","status");
+  feedback.hidden = true;
+  const next = button("继续",renderQuestion,"primary");
+  next.hidden = true;
+  function grade(answer) {
+    if (submit.disabled) return;
+    if (dailyRows("spell").length >= spellLimit) {
+      renderQuestion();
+      return;
+    }
+    const near = answer !== null && oneSpellingEdit(answer,item.word);
+    const result = answer === null ? "unsure" : answer === item.word ? "correct" : near ? "near" : "wrong";
+    const level = nextLevel(selected.last?.level || 0,result);
+    const error = result === "wrong" ? classify(answer,item.word) : null;
+    state.attempts.push({word:item.word,entered:answer ?? "不会",at:new Date().toISOString(),mode:"spell",error,
+      ...(near ? {near:true} : {}),studyDay:day(),result,level,nextDue:nextDate(item.word,level)});
+    persist();
+    input.readOnly = submit.disabled = unsure.disabled = true;
+    feedback.hidden = false;
+    feedback.classList.toggle("wrong",result === "wrong");
+    feedback.textContent = result === "correct" ? "拼写正确。" :
+      (result === "near" ? "意思对、拼写待改进。" : result === "unsure" ? "看过答案再练一次。" : "正确拼写如下。");
+    if (result === "correct") {
+      next.hidden = false;
+      next.focus();
+      return;
+    }
+    const copyLabel = node("label","照着拼写打一遍");
+    copyLabel.htmlFor = "spellCopy";
+    const copy = node("input","");
+    copy.id = copyLabel.htmlFor;
+    copy.type = "text";
+    copy.autocapitalize = "none";
+    copy.autocomplete = "off";
+    copy.spellcheck = false;
+    copy.lang = "en";
+    const check = button("确认",() => {
+      if (normalize(copy.value) !== item.word) {
+        copy.setCustomValidity("请照上方的答案拼写。");
+        copy.reportValidity();
+        return;
+      }
+      next.hidden = false;
+      copy.readOnly = check.disabled = true;
+      next.focus();
+    });
+    copy.addEventListener("input",() => copy.setCustomValidity(""));
+    copy.addEventListener("keydown",event => {
+      if (event.key === "Enter") {event.preventDefault();check.click();}
+    });
+    const hint = node("p",spellingBreakdown(item) || item.word,"meaning");
+    hint.lang = "en";
+    form.insertBefore(hint,next);
+    form.insertBefore(copyLabel,next);
+    form.insertBefore(copy,next);
+    form.insertBefore(check,next);
+    copy.focus();
+  }
+  form.addEventListener("submit",event => {
+    event.preventDefault();
+    const answer = normalize(input.value);
+    if (!answer) {
+      input.setCustomValidity("请输入英文，或点「不会」。");
+      input.reportValidity();
+      return;
+    }
+    grade(answer);
+  });
+  input.addEventListener("input",() => input.setCustomValidity(""));
+  form.append(label,input,submit,unsure,feedback,next);
+  root.append(node("p",item.meaning,"meaning"),button("🔊 听发音",() => speak(item.word),"soft"),form);
+}

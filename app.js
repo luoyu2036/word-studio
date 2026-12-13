@@ -2,8 +2,7 @@
 
 const $ = id => document.getElementById(id);
 const storageKey = "word-studio-v1";
-const phases = [1, 3, 7, 14];
-const hardPhases = [1, 2, 4, 7];
+
 const lessonFormat = "word-studio-lesson-v1";
 const seed = [
   ["use", "使用", "/juːz/", "u·se", "I use a tool.", "我用一个工具。"],
@@ -27,13 +26,13 @@ const focusWords = new Set(["help","change","start","try"]);
 const initial = () => ({
   words:seed.map(makeWord),
   cards:{},
-  attempts:[], lessons:[], accent:"en-US"
+  attempts:[], lessons:[], learning:{}, accent:"en-US"
 });
 const normalize = text => text.trim().normalize("NFKC").toLowerCase().replace(/’/g, "'");
 let state = initial();
 let page = "learn";
 let learnIndex = 0;
-let spellIndex = 0;
+
 let activeDue = null;
 const own = (object, name) => Object.hasOwn(object, name);
 
@@ -82,25 +81,40 @@ function validate(payload) {
     return makeWord([item.word,item.meaning,item.ipa,item.chunks,item.example,typeof item.translation === "string" ? item.translation : ""]);
   });
   const cleanCards = Object.fromEntries(Object.entries(cards).map(([name, card]) => {
-    if (!names.has(name) || !Number.isInteger(card?.stage) || card.stage < 0 || card.stage > phases.length ||
-        !(card.stage === phases.length ? card.due === null : Number.isInteger(card.due) && card.due >= 0 && card.due < 1000000)) {
+    const completed = card?.scheme === 2 ? 7 : 4;
+    if (!names.has(name) || !Number.isInteger(card?.stage) || card.stage < 0 || card.stage > completed ||
+        !(card.stage === completed ? card.due === null : Number.isInteger(card.due) && card.due >= 0 && card.due < 1000000)) {
       throw Error("备份中有无效的复习记录。");
     }
-    return [name, {stage:card.stage,due:card.due}];
+    return [name, {stage:card.stage,due:card.due,...(card.scheme === 2 ? {scheme:2} : {})}];
   }));
   const cleanAttempts = attempts.map(item => {
-    if (!item || !names.has(item.word) || !["spell","review","recognition"].includes(item.mode) ||
+    if (!item || !names.has(item.word) || !["spell","review","recognition","learn"].includes(item.mode) ||
         typeof item.entered !== "string" || !item.entered.trim() || typeof item.at !== "string" ||
         !Number.isFinite(Date.parse(item.at)) || (item.error !== null && ![...errorLabels,"认读错误"].includes(item.error)) ||
         (item.near && (item.mode !== "spell" || item.error !== null))) {
       throw Error("备份中有无效的默写记录。");
     }
     const {word, entered, at, mode, error} = item;
-    return item.near === true ? {word, entered, at, mode, error, near:true} : {word, entered, at, mode, error};
+    const entry = {word,entered,at,mode,error,...(item.near === true ? {near:true} : {})};
+    if (Number.isInteger(item.studyDay) && item.studyDay >= 0) {
+      entry.studyDay = item.studyDay;
+      entry.result = item.result;
+      if (mode === "spell") {
+        entry.level = item.level;
+        entry.nextDue = item.nextDue;
+      }
+    }
+    return entry;
   });
   const cleanLessons = validateLessons(lessons);
   if (cleanLessons.some(item => !names.has(item.word))) throw Error("学习记录关联的词条不存在。");
-  return {words:cleanWords,cards:cleanCards,attempts:cleanAttempts,lessons:cleanLessons,accent};
+  const learning = Object.fromEntries(Object.entries(payload.data.learning || {}).filter(([word,item]) =>
+    names.has(word) && typeof item?.last_studied_at === "string" &&
+    (!item.last_studied_at || Number.isFinite(Date.parse(item.last_studied_at))) &&
+    Number.isInteger(item.error_count) && item.error_count >= 0
+  ).map(([word,item]) => [word,{last_studied_at:item.last_studied_at,error_count:item.error_count}]));
+  return {words:cleanWords,cards:cleanCards,attempts:cleanAttempts,lessons:cleanLessons,learning,accent};
 }
 function validateLessons(rows) {
   if (!Array.isArray(rows)) throw Error("学习记录格式有误。");
@@ -124,9 +138,13 @@ function validateLessons(rows) {
     }
     if (row.passage !== undefined && (typeof row.passage !== "string" || row.passage.length > 4000)) throw Error("短文格式有误。");
     if (row.reviewToday !== undefined && typeof row.reviewToday !== "boolean") throw Error("复习日期格式有误。");
+    if (row.priority !== undefined && (!Number.isInteger(row.priority) || row.priority < 1 || row.priority > 5)) throw Error("复习优先级格式有误。");
+    if (row.pending !== undefined && typeof row.pending !== "boolean") throw Error("待学状态格式有误。");
+    if (row.readingStatus !== undefined && (typeof row.readingStatus !== "string" || row.readingStatus.length > 200)) throw Error("阅读状态格式有误。");
     return {word,meaning,date,due,recognition,spellingResult,variants,note,difficult,confuses,
       ...(Object.keys(edits).length ? {edits} : {}),...(row.passage ? {passage:row.passage} : {}),
-      ...(row.reviewToday ? {reviewToday:true} : {})};
+      ...(row.reviewToday ? {reviewToday:true} : {}),...(row.priority ? {priority:row.priority} : {}),
+      ...(row.pending ? {pending:true} : {}),...(row.readingStatus ? {readingStatus:row.readingStatus} : {})};
   });
 }
 
@@ -138,8 +156,8 @@ function mergeImport(payload) {
   let lessonOnly = false;
   if (payload.format === lessonFormat) {
     const lessons = validateLessons(payload.lessons);
-    if (!lessons.length || new Set(lessons.map(row => row.word)).size !== lessons.length) throw Error("导入文件没有词条或有重复词条。");
-    incoming = {words:lessons.map(row => makeWord([row.word,row.meaning])), cards:{}, attempts:[], lessons};
+    if (!lessons.length || new Set(lessons.map(row => row.word+" "+row.date)).size !== lessons.length) throw Error("导入文件没有词条或有重复词条。");
+    incoming = {words:[...new Map(lessons.map(row => [row.word,makeWord([row.word,row.meaning])])).values()], cards:{}, attempts:[], lessons};
     lessonOnly = true;
   } else {
     incoming = validate(payload);
@@ -178,13 +196,24 @@ function mergeImport(payload) {
     const alreadyScheduled = lessons.some(item => item.word === row.word && item.date >= row.date);
     lessons.push(row);
     present.add(key);
-    if (lessonOnly && !alreadyScheduled && (row.reviewToday || !row.edits || !own(cards,row.word))) {
+    if (lessonOnly && !row.pending && !alreadyScheduled && (row.reviewToday || !row.edits || !own(cards,row.word))) {
       const existing = own(cards,row.word) ? cards[row.word] : null;
       const stage = existing?.due !== null ? existing?.stage || 0 : 0;
-      Object.defineProperty(cards,row.word,{value:{stage,due:row.reviewToday ? Date.parse(row.date + "T00:00:00Z") / 86400000 : row.due},enumerable:true,writable:true,configurable:true});
+      const due = row.reviewToday ? Date.parse(row.date + "T00:00:00Z") / 86400000 : row.due;
+      Object.defineProperty(cards,row.word,{value:{stage,due,...(existing?.scheme === 2 ? {scheme:2} : {})},
+        enumerable:true,writable:true,configurable:true});
     }
   }
-  state = {...state,words:[...words.values()],cards,attempts,lessons};
+  const learning = {...state.learning};
+  for (const [word,meta] of Object.entries(incoming.learning || {})) {
+    const existing = own(learning,word) ? learning[word] : null;
+    Object.defineProperty(learning,word,{value:{
+      last_studied_at: Date.parse(meta.last_studied_at) > (Date.parse(existing?.last_studied_at) || 0)
+        ? meta.last_studied_at : existing?.last_studied_at || "",
+      error_count: Math.max(existing?.error_count || 0,meta.error_count)
+    },enumerable:true,writable:true,configurable:true});
+  }
+  state = {...state,words:[...words.values()],cards,attempts,lessons,learning};
   return {added,merged:incoming.words.length - added};
 }
 
@@ -236,16 +265,11 @@ function playBundled(word, example, slow) {
     if (playingAudio === audio) message("speechStatus","音频未能播放，请检查媒体音量和离线下载状态。");
   });
 }
-function isDifficult(word) {
-  return focusWords.has(word) || state.lessons.some(item => item.word === word && item.difficult);
-}
-function queue() {
-  const today = day();
-  return state.words.filter(({word}) => own(state.cards,word) && state.cards[word].due !== null && state.cards[word].due <= today)
-    .sort((a,b) => Number(isDifficult(b.word)) - Number(isDifficult(a.word)) || state.cards[a.word].due - state.cards[b.word].due);
-}
-function schedule(word, stage) {
-  state.cards[word] = {stage,due:stage === phases.length ? null : day() + (isDifficult(word) ? hardPhases : phases)[stage]};
+function markStudied(word, error = false) {
+  const existing = own(state.learning,word) ? state.learning[word] : null;
+  const count = existing?.error_count ?? state.attempts.filter(item => item.word === word && item.error).length;
+  Object.defineProperty(state.learning,word,{value:{last_studied_at:new Date().toISOString(),
+    error_count:count + (error ? 1 : 0)},enumerable:true,writable:true,configurable:true});
 }
 function classify(answer, target) {
   if (answer === target) return null;
@@ -269,13 +293,6 @@ function oneSpellingEdit(answer, target) {
   return answer.slice(index+1) === target.slice(index+1) ||
     (answer[index] === target[index+1] && answer[index+1] === target[index] && answer.slice(index+2) === target.slice(index+2));
 }
-function recordSpelling(item, answer) {
-  const near = oneSpellingEdit(answer,item.word);
-  const error = near ? null : classify(answer,item.word);
-  state.attempts.push({word:item.word,entered:answer,at:new Date().toISOString(),mode:"spell",error,...(near ? {near:true} : {})});
-  persist();
-  return {error,near};
-}
 function shuffle(items) {
   const result = [...items];
   for (let i=result.length-1;i>0;i--) {
@@ -283,63 +300,6 @@ function shuffle(items) {
     [result[i],result[j]]=[result[j],result[i]];
   }
   return result;
-}
-function renderRecognition(practice = false, index = 0) {
-  const due = queue();
-  const words = (practice ? state.words : due).map(displayWord);
-  const item = words[index];
-  activeDue = !practice ? item?.word : null;
-  const root = $("reviewCard");
-  root.replaceChildren();
-  $("reviewCount").textContent = practice ? "自由练习" : "待复习 " + due.length;
-  if (!item) {
-    const future = Object.values(state.cards).map(card => card.due).filter(value => value !== null).sort((a,b) => a-b)[0];
-    root.append(node("p",future === undefined ? "今天没有待复习单词。" : "下次复习 " + dateLabel(future) + "。"),
-      button("现在练认读",() => renderRecognition(true),"primary"));
-    return;
-  }
-  const word = node("h3",item.word,"word");
-  word.lang = "en";
-  const metadata = state.lessons.filter(row => row.word === item.word);
-  const synonyms = new Set([item.meaning,...metadata.map(row => row.meaning)].flatMap(text => text.split(/[；;、/]/).map(part => part.trim())));
-  const otherWords = shuffle(state.words.map(displayWord).filter(other => other.word !== item.word &&
-    !other.meaning.split(/[；;、/]/).some(part => synonyms.has(part.trim()))));
-  const confused = new Set(metadata.flatMap(row => row.confuses));
-  otherWords.sort((left,right) => Number(confused.has(right.word)) - Number(confused.has(left.word)));
-  const choices = shuffle([item.meaning,...[...new Set(otherWords.map(other => other.meaning))].slice(0,3)]);
-  const answers = node("div","","recognition-options");
-  const feedback = node("p","","feedback");
-  feedback.setAttribute("role","status");
-  feedback.hidden = true;
-  const next = button("下一题",() => {
-    renderRecognition(practice,practice ? (index + 1) % words.length : 0);
-    root.querySelector(".recognition-options button")?.focus();
-  },"primary");
-  next.hidden = true;
-  const grade = entered => {
-    if (!feedback.hidden) return;
-    const correct = entered === item.meaning;
-    state.attempts.push({word:item.word,entered,at:new Date().toISOString(),mode:"recognition",error:correct ? null : "认读错误"});
-    if (!practice) schedule(item.word,correct ? state.cards[item.word].stage + 1 : 0);
-    persist();
-    refreshBadge();
-    for (const control of answers.querySelectorAll("button")) control.disabled = true;
-    feedback.classList.toggle("wrong",!correct);
-    feedback.textContent = (correct ? "认读正确。" : "正确意思是「" + item.meaning + "」。") +
-      (practice ? "" : state.cards[item.word].due === null ? " 这轮复习已完成。" : " 下次复习 " + dateLabel(state.cards[item.word].due) + "。");
-    feedback.hidden = false;
-    next.hidden = false;
-    next.focus();
-  };
-  for (const choice of choices) answers.append(button(choice,() => grade(choice)));
-  answers.append(button("不确定",() => grade("不确定")));
-  if (isDifficult(item.word)) root.append(node("p","难点词","hint"));
-  root.append(word,button("🔊 听发音",() => speak(item.word),"soft"),node("p","选择正确的中文意思","hint"),answers,feedback,next);
-}
-function refreshBadge() {
-  const count = queue().length;
-  $("dueCount").textContent = count;
-  $("dueCount").hidden = count === 0;
 }
 function show(tab) {
   page = tab;
@@ -355,7 +315,9 @@ function show(tab) {
   if (tab === "learn") renderLearn();
   if (tab === "spell") renderQuestion();
   if (tab === "review") renderRecognition();
+  renderSunday();
   if (tab === "library") renderLibrary();
+  if (tab === "reading") renderReading();
 }
 function displayWord(item) {
   const word = {...item};
@@ -369,80 +331,27 @@ function spellingBreakdown(item) {
   if (!item.chunks) return "";
   return item.word + " = " + item.chunks.replace(/\s*[·+]\s*/g," + ");
 }
-function renderLearn() {
-  const item = displayWord(state.words[learnIndex]);
-  $("learnCount").textContent = (learnIndex + 1) + " / " + state.words.length;
-  for (const field of ["word","ipa","chunks","meaning","example","translation"]) $(field).textContent = item[field];
-  $("exampleBlock").hidden = !item.example;
-  $("previous").disabled = learnIndex === 0;
-  $("translation").hidden = !item.translation;
-  const breakdown = spellingBreakdown(item);
-  $("spellingBreakdown").textContent = breakdown;
-  $("spellingBreakdownRow").hidden = !breakdown;
-}
-function renderQuestion() {
-  const mode = "spell";
-  const item = displayWord(state.words[spellIndex]);
-  const root = $("spellCard");
+function renderReading() {
+  const root = $("readingPassages");
+  const passages = new Map();
+  for (const row of state.lessons) if (row.passage) passages.set(row.passage,row.readingStatus || "");
   root.replaceChildren();
-  $("spellCount").textContent = (spellIndex + 1) + " / " + state.words.length;
-  const prompt = node("p",item.meaning,"meaning");
-  const listen = button("🔊 听发音", () => speak(item.word), "soft");
-  const form = node("form","");
-  const label = node("label","输入对应的英文");
-  label.htmlFor = mode + "Answer";
-  const input = node("input","");
-  input.type = "text";
-  input.id = label.htmlFor;
-  input.required = true;
-  input.autocomplete = "off";
-  input.autocapitalize = "none";
-  input.spellcheck = false;
-  input.setAttribute("autocorrect","off");
-  input.lang = "en";
-  const submit = node("button","检查答案","primary");
-  submit.type = "submit";
-  const feedback = node("p","","feedback");
-  feedback.setAttribute("role","status");
-  feedback.hidden = true;
-  const next = button("下一题", () => {
-    spellIndex = (spellIndex + 1) % state.words.length;
-    message("speechStatus","");
-    renderQuestion();
-    root.querySelector("input")?.focus();
-  },"primary");
-  next.hidden = true;
-  form.addEventListener("submit", event => {
-    event.preventDefault();
-    if (submit.disabled) return;
-    const answer = normalize(input.value);
-    if (!answer) {
-      feedback.hidden = false;
-      feedback.textContent = "请输入英文。";
-      return;
-    }
-    const {error,near} = recordSpelling(item,answer);
-    feedback.hidden = false;
-    feedback.classList.toggle("wrong",Boolean(error));
-    feedback.textContent = near ? "意思对、拼写待改进。正确拼写是 " + item.word + "。" :
-      error ? "拼写待练习 · " + error + "。正确拼写是 " + item.word + "。" : "拼写正确！";
-    input.readOnly = true;
-    submit.disabled = true;
-    submit.hidden = true;
-    next.hidden = false;
-    next.focus();
-  });
-  form.append(label,input,submit,feedback,next);
-  root.append(prompt,listen,form);
+  if (!passages.size) root.append(node("p","暂无短文。"));
+  for (const [text,status] of passages) {
+    const article = node("article","","card");
+    if (status) article.append(node("p",status,"hint"));
+    const passage = node("p",text,"reading-passage");
+    passage.lang = "en";
+    article.append(passage);
+    root.append(article);
+  }
 }
 function renderLibrary() {
   $("libraryCount").textContent = state.words.length + " 个单词";
   const errors = state.attempts.filter(item => item.error);
-  const correct = state.attempts.length - errors.length;
+  const correct = state.attempts.filter(item => item.result ?
+    ["correct","near","known"].includes(item.result) : !item.error).length;
   $("progressSummary").textContent = "已加入复习 " + Object.keys(state.cards).length + " 词 · 答对 " + correct + " 次 · 答错 " + errors.length + " 次";
-  const passages = [...new Set(state.lessons.map(row => row.passage).filter(Boolean))];
-  $("readingCard").hidden = !passages.length;
-  $("readingPassages").replaceChildren(...passages.map(text => node("p",text,"reading-passage")));
   const history = $("lessonHistory");
   history.replaceChildren();
   if (!state.lessons.length) history.append(node("p","暂无导入的学习记录。","hint"));
@@ -452,6 +361,7 @@ function renderLibrary() {
       node("p",record.date + " · 认读 " + record.recognition + " · 拼写 " + record.spellingResult +
       (record.variants.length ? " · 历史拼法 " + record.variants.join("、") : "") +
       (record.note ? " · " + record.note : ""),"hint"));
+    if (record.pending) row.append(node("p","待学 · 未计入已学词","hint"));
     if (record.edits?.chunks) row.append(node("p","拆分记拼写 · " + record.word + " = " + record.edits.chunks,"hint"));
     history.append(row);
   }
@@ -497,7 +407,7 @@ function teacherText() {
     row.variants.join("、"),row.note, row.difficult ? "难点" : ""].join("\t"));
   lines.push("","默写与复习记录");
   for (const attempt of state.attempts) {
-    lines.push([new Date(attempt.at).toLocaleString("zh-CN"),attempt.mode === "recognition" ? "认读" : attempt.mode === "review" ? "复习" : "默写",attempt.word,attempt.entered,attempt.near ? "意思对、拼写待改进" : attempt.error || "正确"].join("\t"));
+    lines.push([new Date(attempt.at).toLocaleString("zh-CN"),attempt.mode === "recognition" ? "认读" : attempt.mode === "review" ? "复习" : attempt.mode === "learn" ? "学新词" : "默写",attempt.word,attempt.entered,attempt.near ? "意思对、拼写待改进" : attempt.error || (attempt.result === "unsure" ? "不确定" : "正确")].join("\t"));
   }
   return "\uFEFF" + lines.join("\n");
 }
@@ -512,19 +422,18 @@ $("speakWord").addEventListener("click",() => speak(state.words[learnIndex].word
 $("slowWord").addEventListener("click",() => speak(state.words[learnIndex].word,true));
 $("speakExample").addEventListener("click",() => speak(displayWord(state.words[learnIndex]).example));
 $("slowExample").addEventListener("click",() => speak(displayWord(state.words[learnIndex]).example,true));
-$("previous").addEventListener("click",() => {learnIndex--;renderLearn();});
-function finishLearning(unsure) {
-  const {word} = state.words[learnIndex];
-  if (unsure || !own(state.cards,word)) {
-    schedule(word,0);
-    persist();
-    refreshBadge();
+$("remembered").addEventListener("click",() => finishLearning("known"));
+$("unsure").addEventListener("click",() => finishLearning("unsure"));
+$("newWordLimit").value = newWordLimit;
+$("newWordLimit").addEventListener("change",() => {
+  const limit = Number($("newWordLimit").value);
+  if (!Number.isInteger(limit) || limit < 5 || limit > 15) {
+    $("newWordLimit").value = newWordLimit;
+    return;
   }
-  learnIndex = (learnIndex + 1) % state.words.length;
-  renderLearn();
-}
-$("remembered").addEventListener("click",() => finishLearning(false));
-$("unsure").addEventListener("click",() => finishLearning(true));
+  newWordLimit = limit;
+  try { localStorage.setItem("word-studio-new-word-limit",String(limit)); } catch {}
+});
 $("addWords").addEventListener("click",() => {
   try {
     const items = parsePaste($("wordPaste").value);
@@ -565,6 +474,7 @@ document.addEventListener("visibilitychange",() => {
   if (document.hidden) return;
   refreshBadge();
   if (page === "review" && !activeDue && queue().length) renderRecognition();
+  renderSunday();
 });
 if ("serviceWorker" in navigator && isSecureContext) {
   message("offlineStatus","正在下载离线课程…");
