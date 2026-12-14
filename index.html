@@ -28,6 +28,11 @@
 <nav aria-label="学习功能">
 <button data-tab="review" aria-current="page">认读<span id="dueCount" hidden></span></button><button data-tab="learn">学新词</button><button data-tab="spell">默写</button><button data-tab="reading">短文</button><button data-tab="library">词库与进度</button>
 </nav>
+<button type="button" id="dailyTaskLink" class="soft" hidden>12 月 15 日学习任务</button>
+<section id="task" hidden aria-labelledby="dailyTitle">
+<div class="section-head"><h2 id="dailyTitle">12 月 15 日学习任务</h2><span id="dailyCount"></span></div>
+<div class="card" id="dailyCard"></div>
+</section>
 <section id="learn" aria-labelledby="learnHeading">
 <div class="section-head"><h2 id="learnHeading">学新词</h2><span id="learnCount"></span></div>
 <div class="list-bar">

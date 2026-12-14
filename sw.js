@@ -1,8 +1,8 @@
 "use strict";
 const prefix = "word-studio-";
-const cacheName = prefix + "public-12";
+const cacheName = prefix + "public-13";
 const offlineAssets = ["./","./index.html","./app.css","./app.js","./study.js","./home-sync.js","./manifest.webmanifest","./icon-192.png","./icon-512.png","./icon-maskable.png"];
-offlineAssets.push("./spell.html","./open-spell.js");
+offlineAssets.push("./spell.html","./open-spell.js","./task-2026-12-15.html");
 const lessonWords = ["use","open","stop","check","help","need","work","start","make","change","try","fix","machine"];
 offlineAssets.push(...lessonWords.flatMap(word => ["","-slow","-example","-example-slow"].map(suffix => "./audio/" + word + suffix + ".wav")));
 const contextWords = ["adjust","again","ask","broken","check","clean","close","come","connect","door","drink","eat","filter","find","give","go","hot","install","keep","light","look","machine","on","power","read","remove","replace","reset","say","sensor","sleep","then","wait"];
@@ -12,7 +12,7 @@ for (const word of contextWords) {
 }
 async function installWorkbook() {
   const cache = await caches.open(cacheName);
-  const previous = (await caches.keys()).find(name => name === prefix+"public-11");
+  const previous = (await caches.keys()).find(name => name === prefix+"public-12");
   const missing = [];
   for (const path of offlineAssets) {
     const audio = previous && path.endsWith(".wav") && await caches.match(path,{cacheName:previous});

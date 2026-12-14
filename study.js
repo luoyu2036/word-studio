@@ -906,3 +906,172 @@ function setupSpellGoal() {
     $("spellAnswer")?.focus({preventScroll:true});
   });
 }
+
+const dailyDate = "2026-12-15";
+const dailyPassage = "The machine does not start.\nThe sensor is not in the right place.\nRemove it. Then install it again.\nNow the machine starts.";
+const dailyWords = new Map([
+  ["not","不","/nɒt/","n + ot","The door is not open.","门没开。"],
+  ["in","在……里","/ɪn/","i + n","The sensor is in the machine.","传感器在机器里。"],
+  ["it","它","/ɪt/","i + t","Check it.","检查它。"],
+  ["then","然后","/ðen/","the + n","Stop. Then wait.","停下。然后等一下。"],
+  ["right","正确的／右边的","/raɪt/","r + ight","The sensor is in the right place.","传感器在正确的位置。"],
+  ["now","现在","/naʊ/","n + ow","Now the machine starts.","现在机器启动了。"]
+].map(row => [row[0],{word:row[0],meaning:row[1],ipa:row[2],chunks:row[3],example:row[4],translation:row[5]}]));
+const dailyTips = {
+  eat:"吃 = ea + t，和 tea、read 一组。",
+  drink:"dr 连读有点像 j，拼写时写 d + r。",
+  connect:"中间有两个 n。",
+  remove:"move 是移动，remove 是移走。",
+  right:"right place = 正确的位置；turn right = 向右转。"
+};
+const dailyFallback = new Map(Object.entries({
+  eat:["吃","ea + t"], drink:["喝","dr + ink"], read:["读","r + ea + d"], say:["说","s + ay"],
+  wait:["等待","wa + it"], connect:["连接","con + nect"], remove:["移除","re + move"],
+  install:["安装","in + stall"], adjust:["调整","ad + just"], replace:["更换","re + place"],
+  filter:["过滤器","fil + ter"], sensor:["传感器","sens + or"], again:["再","a + gain"],
+  the:["这个"], does:["做；在这里与 not 一起表示否定"], is:["是；在这里表示位置"],
+  place:["位置"], starts:["启动"]
+}).map(([word,[meaning,chunks = ""]]) => [word,{word,meaning,chunks,ipa:"",example:"",translation:""}]));
+const dailyReading = [
+  ["机器为什么不启动？","传感器不在正确的位置","机器没接电","门没有关","机器太热了"],
+  ["Remove it. Then install it again. 是让人做什么？","把传感器拿下来，再重新装上","检查电源再启动","换一个过滤器","关门后等一下"]
+];
+const dailyQuestions = [
+  ...["eat","drink","read"].map(word => ["spell",word]),["recognition","remove"],["learn","right"],
+  ...["say","wait","connect"].map(word => ["spell",word]),
+  ...["install","adjust","replace","filter"].map(word => ["recognition",word]),
+  ...[...dailyWords.keys()].filter(word => word !== "right").map(word => ["learn",word]),
+  ...[...dailyWords.keys()].map(word => ["spell",word]), ["reading",0],["reading",1]
+];
+const dailyStorage = "word-studio-task-"+dailyDate;
+function loadDailyTask() {
+  try {return JSON.parse(localStorage.getItem(dailyStorage)) || {results:{},standard:false};}
+  catch {return {results:{},standard:false};}
+}
+function saveDailyTask(task) {
+  try {localStorage.setItem(dailyStorage,JSON.stringify(task));}
+  catch {message("storage","本地存储不可用，请保留当前网页。");}
+}
+function ensureDailyWords(includeReview = false) {
+  const words = [...dailyWords.values()];
+  if (includeReview) {
+    for (const [,word] of dailyQuestions) if (dailyFallback.has(word)) words.push(dailyFallback.get(word));
+  }
+  const missing = words.filter(item => !state.words.some(row => row.word === item.word));
+  if (missing.length) {
+    state.words.push(...missing);
+    persist();
+  }
+}
+function renderDailyTask() {
+  const root = $("dailyCard");
+  const task = loadDailyTask();
+  root.replaceChildren();
+  if (dateLabel(day()) < dailyDate) {
+    $("dailyCount").textContent = "5 题保底 · 20 题选做";
+    root.append(node("h3","12 月 15 日开始"),node("p","先做 eat、drink、read 的默写，再认读 remove 和 right。做完 5 题即完成当天任务。"),readingWithGlosses(dailyPassage));
+    return;
+  }
+  ensureDailyWords(true);
+  const index = dailyQuestions.findIndex((_,i) => !own(task.results,i));
+  if (index < 0 || (index === 5 && !task.standard)) {
+    $("dailyCount").textContent = index < 0 ? "25 / 25" : "保底 5 / 5";
+    root.append(node("h3",index < 0 ? "全部任务已完成" : "今天已完成 · 保底 5 题"));
+    if (index === 5) root.append(button("继续标准任务 · 20 题",() => {
+      task.standard = true;
+      saveDailyTask(task);
+      renderDailyTask();
+    },"primary"));
+    return;
+  }
+  const [mode,word] = dailyQuestions[index];
+  $("dailyCount").textContent = index < 5 ? "保底 "+(index+1)+" / 5" : "标准 "+(index-4)+" / 20";
+  const item = mode === "reading" ? null : displayWord(state.words.find(row => row.word === word));
+  if (item && dailyFallback.has(word)) item.chunks = dailyFallback.get(word).chunks || item.chunks;
+  if (task.pending?.index === index) {
+    feedback(task.pending.result,task.pending.correct);
+    return;
+  }
+  const existing = mode === "spell" && spellingHistories().get(word)?.get(day());
+  if (existing && !existing.reported) {
+    const note = node("p","今天已默写过 "+word+"，已计入任务。","feedback");
+    root.append(note,button("下一题",() => finish(existing.result),"primary"));
+    return;
+  }
+  if (mode === "reading") {
+    root.append(readingWithGlosses(dailyPassage),node("h3",dailyReading[word][0]));
+    if (!word) root.append(node("p","这题上次已答对，今天再复习一次。","hint"));
+    options(dailyReading[word].slice(1),dailyReading[word][1]);
+  } else if (mode === "spell") {
+    root.append(node("h3",item.meaning),node("p","看中文，独立写出英文。","hint"));
+    const form = node("form","");
+    const input = spellingInput("dailyAnswer","输入英文");
+    const submit = node("button","检查答案","primary");
+    submit.type = "submit";
+    const controls = node("div","","spell-actions");
+    controls.append(button("不会",() => grade(null)),submit);
+    form.append(input,controls);
+    form.addEventListener("submit",event => {
+      event.preventDefault();
+      const answer = normalize(input.value);
+      if (answer) grade(answer);
+    });
+    root.append(form);
+  } else {
+    root.append(node("h3",word,"word"));
+    const specific = word === "remove" ? [item.meaning,"更换","调整","安装"] : choicesFor(item);
+    options(specific,item.meaning);
+  }
+
+  function options(values,correct) {
+    const controls = node("div","","recognition-options");
+    for (const value of shuffle(values)) controls.append(button(value,() => grade(value,correct)));
+    root.append(controls);
+  }
+  function finish(result) {
+    task.results[index] = result;
+    delete task.pending;
+    saveDailyTask(task);
+    renderDailyTask();
+  }
+  function grade(answer,correct) {
+    let result;
+    if (mode === "spell") {
+      const latest = spellingHistories().get(word)?.get(day());
+      if (latest && !latest.reported) {finish(latest.result);return;}
+      result = saveSpelling(item,answer,{last:spellingStatus(spellingHistories().get(word)).last}).result;
+    } else {
+      result = answer === correct ? "correct" : "wrong";
+      if (item) {
+        // A recognition slip in the task leaves the existing schedule intact.
+        if (result === "correct" && !own(state.cards,word)) schedule(word,1);
+        state.attempts.push({word,entered:answer,at:new Date().toISOString(),mode:"recognition",
+          error:result === "wrong" ? "认读错误" : null,studyDay:day(),result});
+        persist();
+      }
+    }
+    task.pending = {index,result,correct};
+    saveDailyTask(task);
+    feedback(result,correct);
+  }
+  function feedback(result,correct) {
+    const panel = node("div","","feedback "+(result === "wrong" ? "wrong" : ""));
+    panel.setAttribute("role","status");
+    const label = result === "correct" ? "答对了" : result === "near" ? "意思对、拼写待改进" : "正确答案";
+    panel.append(node("strong",label));
+    panel.append(node("span",item ? item.word+" · "+item.meaning : correct));
+    if (item && dailyTips[word]) panel.append(node("span",dailyTips[word]));
+    if (item && mode === "learn") {
+      panel.append(node("span",spellingBreakdown(item)),node("span",item.example),node("span",item.translation));
+    }
+    root.replaceChildren(panel);
+    const next = button("下一题",() => finish(result),"primary");
+    if (item && result !== "correct") {
+      next.hidden = true;
+      showCorrection(root,item,next);
+    } else {
+      root.append(next);
+      next.focus();
+    }
+  }
+}

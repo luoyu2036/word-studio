@@ -5,7 +5,7 @@
 async function prepareDictation() {
   if (!navigator.serviceWorker?.controller || !navigator.onLine) return;
   const registration = await navigator.serviceWorker.getRegistration();
-  if (!registration || await caches.match("./open-spell.js")) return;
+  if (!registration || await caches.match("./task-2026-12-15.html")) return;
   await registration.update();
   const worker = registration.installing || registration.waiting || registration.active;
   if (!worker) return;
@@ -22,5 +22,5 @@ const timeout = new Promise(resolve => setTimeout(resolve,15000));
 Promise.race([prepareDictation(),timeout]).then(openWorkbook,openWorkbook);
 
 function openWorkbook() {
-  location.replace("./#spell");
+  location.replace(document.querySelector("main a").href);
 }

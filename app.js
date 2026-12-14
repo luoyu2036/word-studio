@@ -373,6 +373,8 @@ function shuffle(items) {
 function show(tab) {
   if (page !== tab) window.scrollTo(0,0);
   page = tab;
+  $("task").hidden = tab !== "task";
+  $("dailyTaskLink").hidden = tab === "task";
   message("speechStatus","");
   message("appStatus","");
   for (const control of document.querySelectorAll("[data-tab]")) {
@@ -395,6 +397,7 @@ function show(tab) {
   renderSunday();
   if (tab === "library") renderLibrary();
   if (tab === "reading") renderReading();
+  if (tab === "task") renderDailyTask();
 }
 const equipmentExamples = new Map([
   ["adjust",["/əˈdʒʌst/","ad·just","Adjust the sensor.","调整传感器。"]],
@@ -453,6 +456,13 @@ function displayWord(item) {
     word.example ||= example;
     if (word.example === example) word.translation ||= translation;
   }
+  if (dailyWords.has(word.word)) {
+    const extra = dailyWords.get(word.word);
+    word.ipa ||= extra.ipa;
+    word.chunks ||= extra.chunks;
+    word.example ||= extra.example;
+    if (word.example === extra.example) word.translation ||= extra.translation;
+  }
   return word;
 }
 function spellingBreakdown(item) {
@@ -463,16 +473,24 @@ function renderReading() {
   const root = $("readingPassages");
   const passages = new Map();
   for (const row of state.lessons) if (row.passage) passages.set(row.passage,row.readingStatus || "");
+  passages.delete(dailyPassage);
+  root.append(button("12 月 15 日短文与理解题",() => show("task"),"soft"));
   root.replaceChildren();
   if (!passages.size) {
     root.append(node("p","暂无短文。"));
     return;
   }
-  const words = new Map(state.words.map(item => [item.word,item]));
   root.append(node("p","点带下划线的词，查看中文和发音。","description"));
   for (const [text,status] of passages) {
     const article = node("article","","card");
     if (status) article.append(node("p",status,"hint"));
+    article.append(readingWithGlosses(text));
+    root.append(article);
+  }
+}
+function readingWithGlosses(text) {
+    const words = new Map([...dailyFallback,...dailyWords,...state.words.map(item => [item.word,item])]);
+    const content = node("div","");
     const passage = node("p","","reading-passage");
     passage.lang = "en";
     const definition = node("div","","reading-definition");
@@ -503,9 +521,8 @@ function renderReading() {
       },"reading-word");
       passage.append(link);
     }
-    article.append(passage,definition);
-    root.append(article);
-  }
+    content.append(passage,definition);
+    return content;
 }
 function renderLibrary() {
   renderSpellingLibrary();
@@ -608,7 +625,7 @@ function setupWritingView() {
     if (!editing) return;
     const top = viewport?.offsetTop ?? 0;
     const bottom = top+height;
-    const card = field.closest("#spellCard, #spellSettings");
+    const card = field.closest("#spellCard, #spellSettings, #dailyCard");
     let target = card || field;
     if (target.getBoundingClientRect().height > height-16) target = field.form || field;
     if (target.getBoundingClientRect().height > height-16) target = field;
@@ -638,6 +655,8 @@ function setupWritingView() {
 document.querySelectorAll("[data-tab]").forEach(control => control.addEventListener("click",() => show(control.dataset.tab)));
 setupSpellGoal();
 setupWritingView();
+$("dailyTaskLink").addEventListener("click",() => show("task"));
+ensureDailyWords();
 $("accent").value = state.accent;
 $("accent").addEventListener("change",() => {
   state.accent = $("accent").value;
@@ -718,7 +737,8 @@ if ("serviceWorker" in navigator && isSecureContext) {
 }
 window.addEventListener("hashchange",() => {
   if (location.hash === "#spell") show("spell");
+  if (location.hash === "#task-2026-12-15") show("task");
 });
-show(location.hash === "#spell" ? "spell" : "review");
+show(location.hash === "#spell" ? "spell" : location.hash === "#task-2026-12-15" ? "task" : "review");
 
 
