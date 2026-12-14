@@ -474,13 +474,10 @@ function renderReading() {
   const passages = new Map();
   for (const row of state.lessons) if (row.passage) passages.set(row.passage,row.readingStatus || "");
   passages.delete(dailyPassage);
-  root.append(button("12 月 15 日短文与理解题",() => show("task"),"soft"));
-  root.replaceChildren();
-  if (!passages.size) {
-    root.append(node("p","暂无短文。"));
-    return;
-  }
-  root.append(node("p","点带下划线的词，查看中文和发音。","description"));
+  const dailyArticle = node("article","","card");
+  dailyArticle.append(node("h3","12 月 15 日短文"),readingWithGlosses(dailyPassage),
+    button("进入学习任务做理解题",() => show("task"),"soft"));
+  root.replaceChildren(node("p","点带下划线的词，查看中文和发音。","description"),dailyArticle);
   for (const [text,status] of passages) {
     const article = node("article","","card");
     if (status) article.append(node("p",status,"hint"));
