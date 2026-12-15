@@ -374,7 +374,7 @@ function show(tab) {
   if (page !== tab) window.scrollTo(0,0);
   page = tab;
   $("task").hidden = tab !== "task";
-  $("dailyTaskLink").hidden = tab === "task";
+  $("dailyTaskLink").hidden = tab === "task" && taskDate === nextTaskDate;
   message("speechStatus","");
   message("appStatus","");
   for (const control of document.querySelectorAll("[data-tab]")) {
@@ -463,6 +463,8 @@ function displayWord(item) {
     word.example ||= extra.example;
     if (word.example === extra.example) word.translation ||= extra.translation;
   }
+  if (["in","it","or"].includes(word.word)) word.chunks = "";
+  if (word.word === "start") word.chunks = "star + t";
   return word;
 }
 function spellingBreakdown(item) {
@@ -474,10 +476,14 @@ function renderReading() {
   const passages = new Map();
   for (const row of state.lessons) if (row.passage) passages.set(row.passage,row.readingStatus || "");
   passages.delete(dailyPassage);
+  passages.delete(nextPassage);
+  const nextArticle = node("article","","card");
+  nextArticle.append(node("h3","12 月 16 日短文"),node("p","this = 这个","hint"),readingWithGlosses(nextPassage),
+    button("进入 12 月 16 日任务",() => openTask(nextTaskDate),"soft"));
   const dailyArticle = node("article","","card");
   dailyArticle.append(node("h3","12 月 15 日短文"),readingWithGlosses(dailyPassage),
-    button("进入学习任务做理解题",() => show("task"),"soft"));
-  root.replaceChildren(node("p","点带下划线的词，查看中文和发音。","description"),dailyArticle);
+    button("进入 12 月 15 日任务",() => openTask(dailyDate),"soft"));
+  root.replaceChildren(node("p","点带下划线的词，查看中文和发音。","description"),nextArticle,dailyArticle);
   for (const [text,status] of passages) {
     const article = node("article","","card");
     if (status) article.append(node("p",status,"hint"));
@@ -510,6 +516,7 @@ function readingWithGlosses(text) {
         link.setAttribute("aria-pressed","true");
         const word = displayWord(item);
         definition.append(node("strong",word.word+" · "+word.meaning));
+        if (word.word === "right") definition.append(node("p",dailyTips.right,"hint"));
         if (word.chunks) definition.append(node("p",spellingBreakdown(word),"hint"));
         const audio = node("div","","actions");
         audio.append(button("听单词",() => speak(word.word),"soft"),button("慢速",() => speak(word.word,true)));
@@ -652,7 +659,7 @@ function setupWritingView() {
 document.querySelectorAll("[data-tab]").forEach(control => control.addEventListener("click",() => show(control.dataset.tab)));
 setupSpellGoal();
 setupWritingView();
-$("dailyTaskLink").addEventListener("click",() => show("task"));
+$("dailyTaskLink").addEventListener("click",() => openTask(nextTaskDate));
 ensureDailyWords();
 $("accent").value = state.accent;
 $("accent").addEventListener("change",() => {
@@ -732,10 +739,12 @@ if ("serviceWorker" in navigator && isSecureContext) {
     message("offlineStatus","已准备好离线使用");
   }).catch(() => message("offlineStatus","离线下载未完成，请联网刷新重试。"));
 }
-window.addEventListener("hashchange",() => {
-  if (location.hash === "#spell") show("spell");
-  if (location.hash === "#task-2026-12-15") show("task");
-});
-show(location.hash === "#spell" ? "spell" : location.hash === "#task-2026-12-15" ? "task" : "review");
+function openWorkbookPage() {
+  const date = location.hash.slice(6);
+  if (location.hash.startsWith("#task-") && own(taskDays,date)) openTask(date);
+  else show(location.hash === "#spell" ? "spell" : "review");
+}
+window.addEventListener("hashchange",openWorkbookPage);
+openWorkbookPage();
 
 

@@ -943,19 +943,94 @@ const dailyQuestions = [
   ...[...dailyWords.keys()].filter(word => word !== "right").map(word => ["learn",word]),
   ...[...dailyWords.keys()].map(word => ["spell",word]), ["reading",0],["reading",1]
 ];
-const dailyStorage = "word-studio-task-"+dailyDate;
+const nextTaskDate = "2026-12-16";
+const nextPassage = "This machine does not start.\nCheck the power. The power is on.\nCheck the door. The door is open.\nClose it. Then start the machine again.";
+const nextReading = [
+  ["机器为什么不启动？","门是开着的","电源没接通","传感器坏了","过滤器堵了"],
+  ["The power is on. 电源有没有问题？","没问题，有电","没电","电源损坏了","还没有检查"]
+];
+const sentencePractice = [
+  ["门没有开着。","The door is not open."],
+  ["检查电源。","Check the power."],
+  ["关上门，然后启动机器。","Close the door. Then start the machine."]
+];
+const nextVocabulary = [
+  ["this","这个","/ðɪs/","th + is","This machine does not start.","这台机器启动不了。"],
+  ["that","那个","/ðæt/","th + at","That door is open.","那扇门开着。"],
+  ["here","这里","/hɪə/","he + re","The sensor is here.","传感器在这里。"],
+  ["there","那里","/ðeə/","the + re","The filter is there.","过滤器在那里。"],
+  ["what","什么","/wɒt/","wh + at","What is this?","这是什么？"],
+  ["where","哪里","/weə/","wh + ere","Where is the door?","门在哪里？"],
+  ["who","谁","/huː/","wh + o","Who is here?","谁在这里？"],
+  ["how","怎么、如何","/haʊ/","h + ow","How do I start the machine?","我该怎么启动机器？"],
+  ["and","和、并且","/ænd/","a + nd","Check the door and the power.","检查门和电源。"],
+  ["or","或者","/ɔː/","","Is it on or off?","它是开着还是关着？"],
+  ["the","这个","/ðə/","t + h + e","Check the power.","检查电源。"]
+];
+for (const [word,meaning,ipa,chunks,example,translation] of nextVocabulary) {
+  dailyWords.set(word,{word,meaning,ipa,chunks,example,translation});
+}
+for (const [word,meaning] of [["power","电源"],["door","门"],["on","开着、有电"],["close","关上"]]) {
+  dailyFallback.set(word,{word,meaning,ipa:"",chunks:"",example:"",translation:""});
+}
+const nextQuestions = [
+  ...["connect","the","then"].map(word => ["spell",word]),
+  ["recognition","remove"],["recognition","right"],
+  ...["wait","change","start","replace","install"].map(word => ["spell",word]),
+  ...["not","in","it","now","and","or"].map(word => ["recognition",word]),
+  ["contrast","the"],["contrast","then"],
+  ["pair","this","that"],["pair","here","there"],
+  ...["what","where","who","how"].map(word => ["intro",word]),
+  ...sentencePractice.map((_,index) => ["sentence",index]),
+  ["reading",0],["reading",1]
+];
+Object.assign(dailyTips,{
+  the:"the = 这个；then = 然后。",
+  then:"then = 然后；the = 这个。",
+  start:"open 用来打开门盖，start 用来启动机器。The machine starts. 注意结尾的 s。"
+});
+const taskDays = {
+  [dailyDate]:{questions:dailyQuestions,passage:dailyPassage,reading:dailyReading},
+  [nextTaskDate]:{questions:nextQuestions,passage:nextPassage,reading:nextReading}
+};
+let taskDate = nextTaskDate;
+function openTask(date) {
+  taskDate = date;
+  show("task");
+}
+function sentenceResult(answer,index) {
+  const words = text => normalize(text).replace(/[.!?,。！？，]/g," ").trim().split(/\s+/);
+  const actual = words(answer);
+  const expected = words(sentencePractice[index][1]);
+  if (actual.length !== expected.length) return "wrong";
+  let near = false;
+  for (const [i,word] of expected.entries()) {
+    if (actual[i] === word) continue;
+    if (["the","then"].includes(word) && ["the","then"].includes(actual[i])) {
+      near = true;
+      continue;
+    }
+    if (actual.includes(word) && expected.includes(actual[i])) return "wrong";
+    if (!oneSpellingEdit(actual[i],word)) return "wrong";
+    near = true;
+  }
+  return near ? "near" : "correct";
+}
+function dailyStorageKey() {
+  return "word-studio-task-"+taskDate;
+}
 function loadDailyTask() {
-  try {return JSON.parse(localStorage.getItem(dailyStorage)) || {results:{},standard:false};}
+  try {return JSON.parse(localStorage.getItem(dailyStorageKey())) || {results:{},standard:false};}
   catch {return {results:{},standard:false};}
 }
 function saveDailyTask(task) {
-  try {localStorage.setItem(dailyStorage,JSON.stringify(task));}
+  try {localStorage.setItem(dailyStorageKey(),JSON.stringify(task));}
   catch {message("storage","本地存储不可用，请保留当前网页。");}
 }
 function ensureDailyWords(includeReview = false) {
   const words = [...dailyWords.values()];
   if (includeReview) {
-    for (const [,word] of dailyQuestions) if (dailyFallback.has(word)) words.push(dailyFallback.get(word));
+    for (const [,word] of taskDays[taskDate].questions) if (dailyFallback.has(word)) words.push(dailyFallback.get(word));
   }
   const missing = words.filter(item => !state.words.some(row => row.word === item.word));
   if (missing.length) {
@@ -966,27 +1041,35 @@ function ensureDailyWords(includeReview = false) {
 function renderDailyTask() {
   const root = $("dailyCard");
   const task = loadDailyTask();
+  const {questions,passage,reading} = taskDays[taskDate];
+  const extraCount = questions.length-5;
+  const title = "12 月 "+taskDate.slice(-2)+" 日";
+  $("dailyTitle").textContent = title+"学习任务";
   root.replaceChildren();
-  if (dateLabel(day()) < dailyDate) {
-    $("dailyCount").textContent = "5 题保底 · 20 题选做";
-    root.append(node("h3","12 月 15 日开始"),node("p","先做 eat、drink、read 的默写，再认读 remove 和 right。做完 5 题即完成当天任务。"),readingWithGlosses(dailyPassage));
+  if (dateLabel(day()) < taskDate) {
+    $("dailyCount").textContent = "保底 5 题 · 选做 "+extraCount+" 题";
+    root.append(node("h3",title+"开始"),node("p","先做 3 道默写和 2 道认读，完成后可自选继续。"),
+      button("查看 12 月 15 日任务",() => openTask(dailyDate),"soft"));
     return;
   }
   ensureDailyWords(true);
-  const index = dailyQuestions.findIndex((_,i) => !own(task.results,i));
+  const index = questions.findIndex((_,i) => !own(task.results,i));
   if (index < 0 || (index === 5 && !task.standard)) {
-    $("dailyCount").textContent = index < 0 ? "25 / 25" : "保底 5 / 5";
+    $("dailyCount").textContent = index < 0 ? questions.length+" / "+questions.length : "保底 5 / 5";
     root.append(node("h3",index < 0 ? "全部任务已完成" : "今天已完成 · 保底 5 题"));
-    if (index === 5) root.append(button("继续标准任务 · 20 题",() => {
+    if (index === 5) root.append(button("继续标准任务 · "+extraCount+" 题",() => {
       task.standard = true;
       saveDailyTask(task);
       renderDailyTask();
     },"primary"));
     return;
   }
-  const [mode,word] = dailyQuestions[index];
-  $("dailyCount").textContent = index < 5 ? "保底 "+(index+1)+" / 5" : "标准 "+(index-4)+" / 20";
-  const item = mode === "reading" ? null : displayWord(state.words.find(row => row.word === word));
+  const [mode,word,partner] = questions[index];
+  const introduction = mode === "pair" || mode === "intro";
+  $("dailyCount").textContent = index < 5 ? "保底 "+(index+1)+" / 5" : "标准 "+(index-4)+" / "+extraCount;
+  const lookup = name => displayWord(state.words.find(row => row.word === name));
+  const item = typeof word === "string" ? lookup(word) : null;
+  const targets = partner ? [item,lookup(partner)] : item ? [item] : [];
   if (item && dailyFallback.has(word)) item.chunks = dailyFallback.get(word).chunks || item.chunks;
   if (task.pending?.index === index) {
     feedback(task.pending.result,task.pending.correct);
@@ -999,13 +1082,16 @@ function renderDailyTask() {
     return;
   }
   if (mode === "reading") {
-    root.append(readingWithGlosses(dailyPassage),node("h3",dailyReading[word][0]));
-    if (!word) root.append(node("p","这题上次已答对，今天再复习一次。","hint"));
-    options(dailyReading[word].slice(1),dailyReading[word][1]);
-  } else if (mode === "spell") {
-    root.append(node("h3",item.meaning),node("p","看中文，独立写出英文。","hint"));
+    root.append(readingWithGlosses(passage),node("h3",reading[word][0]));
+    if (taskDate === nextTaskDate) root.append(node("p","this = 这个","hint"));
+    if (!word && taskDate === dailyDate) root.append(node("p","这题上次已答对，今天再复习一次。","hint"));
+    options(reading[word].slice(1),reading[word][1]);
+  } else if (mode === "spell" || mode === "sentence") {
+    const sentence = mode === "sentence";
+    root.append(node("h3",sentence ? sentencePractice[word][0] : item.meaning),
+      node("p",sentence ? "根据中文写英文句子。" : "看中文，独立写出英文。","hint"));
     const form = node("form","");
-    const input = spellingInput("dailyAnswer","输入英文");
+    const input = spellingInput("dailyAnswer",sentence ? "输入英文句子" : "输入英文");
     const submit = node("button","检查答案","primary");
     submit.type = "submit";
     const controls = node("div","","spell-actions");
@@ -1017,6 +1103,13 @@ function renderDailyTask() {
       if (answer) grade(answer);
     });
     root.append(form);
+  } else if (partner) {
+    root.append(node("h3",word+" / "+partner,"word"),node("p","按英文的顺序选出两组意思。","hint"));
+    const [a,b] = targets.map(target => target.meaning);
+    options([a+" / "+b,b+" / "+a],a+" / "+b);
+  } else if (mode === "contrast") {
+    root.append(node("h3",word,"word"),node("p","这个词是什么意思？"));
+    options(["这个","然后"],word === "the" ? "这个" : "然后");
   } else {
     root.append(node("h3",word,"word"));
     const specific = word === "remove" ? [item.meaning,"更换","调整","安装"] : choicesFor(item);
@@ -1035,22 +1128,25 @@ function renderDailyTask() {
     renderDailyTask();
   }
   function grade(answer,correct) {
+    if (task.pending || own(task.results,index)) return;
     let result;
     if (mode === "spell") {
       const latest = spellingHistories().get(word)?.get(day());
       if (latest && !latest.reported) {finish(latest.result);return;}
       result = saveSpelling(item,answer,{last:spellingStatus(spellingHistories().get(word)).last}).result;
+    } else if (mode === "sentence") {
+      correct = sentencePractice[word][1];
+      result = sentenceResult(answer || "",word);
     } else {
       result = answer === correct ? "correct" : "wrong";
-      if (item) {
-        // A recognition slip in the task leaves the existing schedule intact.
-        if (result === "correct" && !own(state.cards,word)) schedule(word,1);
-        state.attempts.push({word,entered:answer,at:new Date().toISOString(),mode:"recognition",
+      for (const target of targets) {
+        if (!own(state.cards,target.word)) schedule(target.word,1);
+        state.attempts.push({word:target.word,entered:answer,at:new Date().toISOString(),mode:"recognition",
           error:result === "wrong" ? "认读错误" : null,studyDay:day(),result});
-        persist();
       }
+      if (targets.length) persist();
     }
-    task.pending = {index,result,correct};
+    task.pending = {index,result,correct,answer,practiced:0};
     saveDailyTask(task);
     feedback(result,correct);
   }
@@ -1059,16 +1155,44 @@ function renderDailyTask() {
     panel.setAttribute("role","status");
     const label = result === "correct" ? "答对了" : result === "near" ? "意思对、拼写待改进" : "正确答案";
     panel.append(node("strong",label));
-    panel.append(node("span",item ? item.word+" · "+item.meaning : correct));
-    if (item && dailyTips[word]) panel.append(node("span",dailyTips[word]));
-    if (item && mode === "learn") {
-      panel.append(node("span",spellingBreakdown(item)),node("span",item.example),node("span",item.translation));
+    if (!item) panel.append(node("span",correct));
+    if (mode === "sentence" && result !== "correct") {
+      if (task.pending.answer) panel.append(node("span","你写的是 "+task.pending.answer));
+      if (word === 2 || /then/i.test(task.pending.answer || "")) panel.append(node("span",dailyTips.the));
     }
+    for (const target of targets) {
+      panel.append(node("span",target.word+" · "+target.meaning));
+      if (dailyTips[target.word]) panel.append(node("span",dailyTips[target.word]));
+      if (introduction || mode === "learn") {
+        if (target.chunks) panel.append(node("span",spellingBreakdown(target)));
+        panel.append(node("span",target.example),node("span",target.translation));
+      }
+    }
+    if (mode === "intro") panel.append(node("span","疑问词放在句首。"));
     root.replaceChildren(panel);
-    const next = button("下一题",() => finish(result),"primary");
-    if (item && result !== "correct") {
-      next.hidden = true;
-      showCorrection(root,item,next);
+    const next = button(index === 4 ? "完成保底" : "下一题",() => finish(result),"primary");
+    const practice = introduction || result !== "correct" ? targets : [];
+    const position = task.pending.practiced || 0;
+    if (practice[position]) {
+      const target = practice[position];
+      const copy = spellingInput("spellCopy","照着拼写一遍");
+      const form = node("form","","spell-correction");
+      const submit = node("button","确认","primary");
+      submit.type = "submit";
+      form.append(node("p",spellingBreakdown(target) || target.word,"meaning"),copy,submit);
+      form.addEventListener("submit",event => {
+        event.preventDefault();
+        if (normalize(copy.value) !== target.word) {
+          copy.setCustomValidity("请照上面的单词拼写。");
+          copy.reportValidity();
+          return;
+        }
+        task.pending.practiced = position+1;
+        saveDailyTask(task);
+        feedback(result,correct);
+      });
+      root.append(form);
+      copy.focus();
     } else {
       root.append(next);
       next.focus();

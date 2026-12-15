@@ -114,6 +114,9 @@ progress::-webkit-progress-value{background:var(--violet);border-radius:8px}
 #dailyCard>.primary,#dailyCard .spell-correction button{width:100%;margin-top:10px}
 #dailyCard .reading-passage{margin-bottom:10px}
 #dailyCard .feedback span{display:block}
+#dailyCard .feedback span + span{margin-top:6px}
+#dailyCard .word{font-size:clamp(1.8rem,8vw,3rem)}
+#dailyCard .spell-correction input,#dailyAnswer{font-size:1.12rem}
 #spellCard .feedback{gap:4px 10px;font-size:.94rem;line-height:1.4;margin:12px 0}
 #spellCard .feedback span{font-size:.875rem}
 .feedback.weak{background:#ffede8;color:#91391f}
