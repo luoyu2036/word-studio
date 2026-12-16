@@ -30,6 +30,7 @@ const initial = () => ({
 });
 const normalize = text => text.trim().normalize("NFKC").toLowerCase().replace(/’/g, "'");
 let state = initial();
+let protectUnreadableProgress = false;
 let page = "learn";
 let learnIndex = 0;
 
@@ -57,6 +58,10 @@ function message(id, text) {
   $(id).hidden = !text;
 }
 function persist() {
+  if (protectUnreadableProgress) {
+    message("storage","原进度暂时无法读取，已保留原数据。请先导出本次进度。");
+    return false;
+  }
   try {
     localStorage.setItem(storageKey, JSON.stringify(state));
     $("storage").hidden = true;
@@ -290,22 +295,30 @@ try {
   if (saved) state = validate({format:storageKey,data:JSON.parse(saved)});
   else persist();
 } catch {
+  protectUnreadableProgress = true;
   $("storage").hidden = false;
 }
 let playingAudio;
+let courseAudioURL;
 function speak(text, slow = false) {
   playingAudio?.pause();
+  if (courseAudioURL) {
+    URL.revokeObjectURL(courseAudioURL);
+    courseAudioURL=null;
+  }
   const synth = window.speechSynthesis;
   synth?.cancel();
   const localVoices = (synth?.getVoices() || []).filter(voice => voice.localService && /^en(?:[-_]|$)/i.test(voice.lang));
   const exact = localVoices.find(voice => voice.lang.replace("_","-").toLowerCase() === state.accent.toLowerCase());
   const builtIn = audioClips.get(text);
   const voice = exact || localVoices[0];
+  if (!builtIn && (!exact || !navigator.onLine) && playCourseAudio(text,slow)) return;
   if (builtIn && (!exact || !navigator.onLine)) {
     playBundled(builtIn,slow);
     return;
   }
   if (!voice || !("SpeechSynthesisUtterance" in window)) {
+    if (playCourseAudio(text,slow)) return;
     if (!synth) message("speechStatus","当前浏览器不支持朗读。");
     else message("speechStatus","没有可用的离线英语语音。请安装设备的英语语音后重试。");
     return;
@@ -319,11 +332,24 @@ function speak(text, slow = false) {
     if (["canceled","interrupted"].includes(event.error)) return;
     if (builtIn) {
       playBundled(builtIn,slow);
-    } else {
+    } else if (!playCourseAudio(text,slow)) {
       message("speechStatus","朗读未成功。请检查系统英语语音和媒体音量。");
     }
   };
   synth.speak(utterance);
+}
+function playCourseAudio(text,slow) {
+  const blob=typeof courseAudio==="function" && courseAudio(text);
+  if (!blob) return false;
+  courseAudioURL=URL.createObjectURL(blob);
+  const player=new Audio(courseAudioURL);
+  if (slow) player.defaultPlaybackRate=player.playbackRate=.72;
+  playingAudio=player;
+  message("speechStatus",state.accent==="en-GB"?"离线录音使用美音。":"");
+  player.play().catch(()=>{
+    if (playingAudio===player) message("speechStatus","请检查媒体音量，重新点播放。");
+  });
+  return true;
 }
 function playBundled(clip,slow) {
   const audio = new Audio("./audio/" + clip.file + (slow && clip.slowFile ? "-slow" : "") + ".wav");
@@ -501,7 +527,7 @@ function renderReading() {
   }
 }
 function readingWithGlosses(text) {
-    const words = new Map([...dailyFallback,...dailyWords,...state.words.map(item => [item.word,item])]);
+    const words = new Map([...course.catalog,...dailyFallback,...dailyWords,...state.words.map(item => [item.word,item])]);
     const content = node("div","");
     const passage = node("p","","reading-passage");
     passage.lang = "en";
@@ -538,6 +564,7 @@ function readingWithGlosses(text) {
     return content;
 }
 function renderLibrary() {
+  course.report();
   renderSpellingLibrary();
   $("libraryCount").textContent = state.words.length + " 个单词";
   const errors = state.attempts.filter(item => item.error);
@@ -669,10 +696,11 @@ document.querySelectorAll("[data-tab]").forEach(control => control.addEventListe
 setupSpellGoal();
 setupWritingView();
 taskDate = latestTask();
-$("taskPicker").addEventListener("change",event => openTask(event.target.value));
+$("taskPicker").addEventListener("change",event => event.target.value==="course" ? course.open() : course.legacy(event.target.value));
 $("showPassages")?.addEventListener("click",() => selectReading(false));
 $("showBook")?.addEventListener("click",() => selectReading(true));
 ensureDailyWords();
+course.init();
 $("accent").value = state.accent;
 $("accent").addEventListener("change",() => {
   state.accent = $("accent").value;
@@ -719,7 +747,7 @@ $("addWords").addEventListener("click",() => {
     message("pasteStatus",error.message);
   }
 });
-$("exportJson").addEventListener("click",() => download("单词练习册备份.json",JSON.stringify({format:storageKey,data:state},null,2),"application/json"));
+$("exportJson").addEventListener("click",() => download("单词练习册备份.json",JSON.stringify({format:storageKey,data:state,course:course.backup},null,2),"application/json"));
 $("exportText").addEventListener("click",() => download("单词学习进度.txt",teacherText(),"text/plain;charset=utf-8"));
 $("importJson").addEventListener("click",() => $("importFile").click());
 $("importFile").addEventListener("change",async event => {
@@ -728,7 +756,10 @@ $("importFile").addEventListener("change",async event => {
   if (!file) return;
   try {
     const text = new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer());
-    const result = mergeImport(JSON.parse(text));
+    const incoming = JSON.parse(text);
+    const courseData = incoming.course ? course.validateBook(incoming.course) : null;
+    const result = mergeImport(incoming);
+    course.merge(courseData);
     const saved = persist();
     show("library");
     message("appStatus",saved ? "导入成功 · 新增 " + result.added + " 词 · 合并 " + result.merged + " 词。" :
@@ -739,6 +770,7 @@ $("importFile").addEventListener("change",async event => {
 });
 document.addEventListener("visibilitychange",() => {
   if (document.hidden) return;
+  if (page==="task" && course.active && !course.backup.days[dateLabel(day())]) course.open();
   refreshBadge();
   if (page === "learn" && learnDay !== day()) renderLearn();
   if (page === "spell") refreshSpelling(!spellView);
@@ -761,12 +793,12 @@ if ("serviceWorker" in navigator && isSecureContext) {
 function openWorkbookPage() {
   const date = location.hash.slice(6);
   const unified = location.pathname.endsWith("/spell.html");
-  if (location.hash.startsWith("#task-") && own(taskDays,date)) openTask(date);
+  if (location.hash.startsWith("#task-") && own(taskDays,date)) course.legacy(date);
   else if (location.hash === "#spell") show("spell");
   else if (location.hash === "#reader" && $("bookReader")) {
     show("reading");
     selectReading(true);
-  } else if (unified && own(taskDays,dateLabel(day()))) openTask(dateLabel(day()));
+  } else if (unified) course.open();
   else show(unified ? "spell" : "review");
   // Preserve the local sync service's pairing fragment on its own origin.
   if (unified && location.hash) history.replaceState(null,"",location.pathname);

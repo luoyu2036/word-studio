@@ -80,7 +80,9 @@ function newQueue() {
   const reviews = dailyRows("recognition");
   if (queue().length || (reviews.length && reviews.filter(row => row.result === "correct").length / reviews.length < .7)) return [];
   const available = Math.min(sessionLimit-dailyRows("recognition","learn").length,newWordLimit-dailyRows("learn").length);
-  return available > 0 ? state.words.filter(item => !learned(item.word)).slice(0,available) : [];
+  const fresh = new Set(course.prepare().fresh);
+  return available > 0 ? state.words.filter(item => fresh.has(item.word) && !learned(item.word) &&
+    !state.listPractice.some(row=>row.word===item.word)).slice(0,available) : [];
 }
 function previousLevel(card) {
   return card?.scheme === 2 ? card.stage : card?.due === null ? 7 : (card?.stage ?? -1)+1;
@@ -208,7 +210,9 @@ function learningPlan() {
   const today = dateLabel(day());
   const date = selectedList ?? today;
   if (date && state.studyLists[date]) {
-    const words = state.studyLists[date];
+    const plan=course.prepare();
+    const words = date===today && (course.poorToday() || plan.skip) ?
+      state.studyLists[date].filter(w=>!plan.fresh.includes(w) || learned(w)) : state.studyLists[date];
     return {date,words,regular:false,...listProgress(date,words,false)};
   }
   const done = dailyRows("learn");
@@ -264,6 +268,8 @@ function renderListEnd(plan) {
 }
 
 function renderLearn() {
+  const current = course.prepare();
+  course.addList(current);
   if (learnDay !== null && learnDay !== day()) {
     selectedList = replay = null;
   }
@@ -355,6 +361,7 @@ function finishLearning(result) {
     state.attempts.push({word,entered:result === "known" ? "记住了" : "还不熟",at,
       mode:"learn",error:null,studyDay:day(),result});
   } else {
+    if (plan.date===dateLabel(day())) course.optIn(word,result);
     state.listPractice.push({date:plan.date,round:plan.number,word,at,result,
       ...(plan.regular ? {regular:true} : {}),
       ...(plan.answers.size+1 === plan.words.length ? {finished:true} : {})});
@@ -374,8 +381,8 @@ function distractorScore(target,other,confused) {
 }
 function choicesFor(item) {
   const metadata = state.lessons.filter(row => row.word === item.word);
-  const confuses = new Set(metadata.flatMap(row => row.confuses));
-  const meanings = text => text.split(/[；;、/]/).map(part => part.trim());
+  const confuses = new Set([...metadata.flatMap(row => row.confuses),...(course.contrasts[item.word] || [])]);
+  const meanings = text => text.split(/[；;、／/]/).map(part => part.trim());
   const synonyms = new Set([item.meaning,...metadata.map(row => row.meaning)].flatMap(meanings));
   const options = state.words.map(displayWord);
   if (confuses.has("ear") && !options.some(word => word.word === "ear")) options.push({word:"ear",meaning:"耳朵"});
@@ -1007,6 +1014,7 @@ function latestTask() {
 function openTask(date) {
   if (!own(taskDays,date)) return;
   taskDate = date;
+  course.pick(true);
   show("task");
 }
 function sentenceResult(answer,index) {
@@ -1050,15 +1058,14 @@ function ensureDailyWords(includeReview = false) {
   }
 }
 function renderDailyTask() {
+  if (course.active) return course.render();
   const root = $("dailyCard");
   const task = loadDailyTask();
   const {questions,passage,reading,hint} = taskDays[taskDate];
   const extraCount = questions.length-5;
   const today = dateLabel(day());
   $("dailyTitle").textContent = today === taskDate ? "今日任务" : "学习任务";
-  const picker = $("taskPicker");
-  picker.replaceChildren(...taskDates.map(date => new Option(taskLabel(date),date)));
-  picker.value = taskDate;
+  course.pick(true);
   root.replaceChildren();
   const progress = $("dailyProgress");
   progress.hidden = today < taskDate;

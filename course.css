@@ -1,0 +1,35 @@
+:root{--plan-ink:#332878}
+#courseOverview{margin:3px 0 14px}
+.course-intro{background:#e9e6fa;border:1px solid #dbd6f3;border-radius:15px;padding:12px 15px;color:var(--plan-ink)}
+.course-line{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 8px}
+.course-line strong{letter-spacing:.02em}
+.course-line span,.course-intro p{font-size:.88rem}
+.course-intro p{margin-top:5px}
+.course-intro .plan-words{color:#4935aa;font-weight:600;line-height:1.55;overflow-wrap:anywhere}
+.course-intro .direct-learn{margin-top:8px;background:white;font-size:.92rem;min-height:42px;padding:5px 14px}
+#dailyCard .course-mode{font-size:.89rem;line-height:1.35;color:var(--violet);font-weight:650;margin-bottom:8px}
+#dailyCard .word{overflow-wrap:anywhere}
+#dailyCard .recognition-options{margin-bottom:0}
+#dailyCard .course-audio{margin:10px 0 7px}
+#dailyCard .controls{margin-top:15px}
+#courseDetails{margin:8px 1px 16px}
+.plan-fold{padding:1px 0 4px;border-bottom:1px solid var(--edge);font-size:.95rem;overflow-wrap:anywhere}
+.plan-fold summary{cursor:pointer;font-weight:600;padding:12px 0;color:var(--plan-ink);min-height:46px}
+.plan-fold p,.plan-fold h3{margin:5px 0 11px}
+.plan-fold h3{font-size:1rem}
+.plan-fold button,.plan-fold a{display:block;margin:6px 0 12px}
+.plan-fold a{color:var(--violet);padding:7px 0;text-underline-offset:3px}
+#courseReport{scroll-margin-top:105px}
+.mock-form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.mock-form input{display:block;width:100%;min-height:44px;border:1px solid var(--edge);border-radius:9px;font-size:1rem;padding:4px}
+.mock-form button{grid-column:1/-1}
+#dailyCard textarea{margin:10px 0}
+@media(max-width:385px){
+ .course-intro{padding:9px 11px}
+ .course-intro p,.course-line span{font-size:.82rem}
+ .course-line strong{font-size:.9rem}
+ #taskPicker{font-size:.88rem}
+ #dailyCard{padding:14px}
+}
+body.writing #courseOverview,body.writing #courseDetails{display:none}
+body.writing #dailyCard{padding:12px}

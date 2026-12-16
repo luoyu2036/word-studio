@@ -3,17 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; media-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#202342">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="./manifest.webmanifest?v=16">
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="icon" href="./icon-192.png">
-<link rel="stylesheet" href="./app.css?v=16">
+<link rel="stylesheet" href="./app.css?v=17">
+<link rel="stylesheet" href="./course.css">
 <title>单词练习册</title>
-<script defer src="./study.js?v=16"></script>
-<script defer src="./app.js?v=16"></script>
+<script defer src="./foundation.js"></script>
+<script defer src="./topics.js"></script>
+<script defer src="./practice.js"></script>
+<script defer src="./study.js?v=17"></script>
+<script defer src="./course.js"></script>
+<script defer src="./app.js?v=17"></script>
 <script defer src="./home-sync.js"></script>
+<script async src="./course-audio.js"></script>
 </head>
 <body>
 <header><div class="shell top">
@@ -35,8 +41,10 @@
 </nav>
 <section id="task" hidden aria-labelledby="dailyTitle">
 <div class="section-head"><h2 id="dailyTitle">学习任务</h2><select id="taskPicker" aria-label="选择学习任务日期"></select></div>
+<div id="courseOverview" hidden></div>
 <div id="dailyMeter"><span id="dailyCount" aria-live="polite"></span><progress id="dailyProgress" aria-label="本组已完成题数"></progress></div>
 <div class="card" id="dailyCard"></div>
+<div id="courseDetails" hidden></div>
 </section>
 <section id="learn" aria-labelledby="learnHeading">
 <div class="section-head"><h2 id="learnHeading">学新词</h2><span id="learnCount"></span></div>
@@ -106,6 +114,7 @@
 </section>
 <section id="library" aria-labelledby="libraryHeading" hidden>
 <div class="section-head"><h2 id="libraryHeading">词库与进度</h2><span id="libraryCount"></span></div>
+<div id="courseReport" class="card"></div>
 <div class="card"><label for="newWordLimit">每日新词设置（5–15 个）</label> <input id="newWordLimit" type="number" min="5" max="15" value="8"></div>
 <div class="card"><h3>粘贴词库</h3>
 <label for="wordPaste">每行一词，至少提供英文和中文，用 Tab 或竖线分隔。</label>
