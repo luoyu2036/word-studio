@@ -312,7 +312,7 @@ function speak(text, slow = false) {
   const exact = localVoices.find(voice => voice.lang.replace("_","-").toLowerCase() === state.accent.toLowerCase());
   const builtIn = audioClips.get(text);
   const voice = exact || localVoices[0];
-  if (!builtIn && (!exact || !navigator.onLine) && playCourseAudio(text,slow)) return;
+  if ((!exact || !navigator.onLine) && playCourseAudio(text,slow)) return;
   if (builtIn && (!exact || !navigator.onLine)) {
     playBundled(builtIn,slow);
     return;
@@ -330,9 +330,10 @@ function speak(text, slow = false) {
   utterance.rate = slow ? 0.65 : 1;
   utterance.onerror = event => {
     if (["canceled","interrupted"].includes(event.error)) return;
+    if (playCourseAudio(text,slow)) return;
     if (builtIn) {
       playBundled(builtIn,slow);
-    } else if (!playCourseAudio(text,slow)) {
+    } else {
       message("speechStatus","朗读未成功。请检查系统英语语音和媒体音量。");
     }
   };
