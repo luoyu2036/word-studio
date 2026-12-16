@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>英文伴读 · 单词练习册</title>
+<script defer src="./reader.js"></script>
+<style>
+:root{color-scheme:light;--ink:#202342;--muted:#555975;--violet:#4935aa;--light:#ebe6ff;--edge:#d9d7ea;--paper:#f4f3ff}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:1rem/1.6 system-ui,"Microsoft YaHei","PingFang SC",sans-serif;overflow-wrap:anywhere}
+nav{display:grid;grid-template-columns:1fr 1.25fr 1fr 1.8fr;gap:4px;position:sticky;top:0;z-index:1;padding-bottom:8px;background:var(--paper)}
+button{font:inherit;font-weight:650;cursor:pointer;min-height:44px;padding:7px 12px;border:1px solid var(--edge);border-radius:10px;background:white;color:var(--violet)}
+nav button{font-size:clamp(.83rem,4vw,.95rem);padding:3px 0}
+nav button[aria-selected=true]{background:var(--light);border-color:#b6abeb}
+.primary{background:var(--violet);color:white;border-color:var(--violet)}
+button:disabled{opacity:.6;cursor:default}
+:focus-visible{outline:3px solid #9a4d08;outline-offset:1px}
+.actions{display:flex;flex-wrap:wrap;gap:6px}
+.actions button{flex:1 0 auto;padding:5px 6px;font-size:.92rem}
+.card{background:white;border:1px solid var(--edge);border-radius:16px;padding:clamp(13px,4vw,22px);margin-bottom:12px}
+h2,h3,p{margin:0 0 9px}
+h2,h3{font-size:1.08rem}
+.muted,small{color:var(--muted);font-size:.9rem}
+input[type=text],textarea{display:block;width:100%;border:1px solid #aaa4c2;border-radius:9px;background:white;color:var(--ink);padding:10px;font:inherit;margin:8px 0 10px}
+textarea{min-height:clamp(100px,29vh,220px);resize:vertical}
+#reader{scroll-margin-top:54px}
+#passage,.english{font-family:Georgia,serif}
+#passage{font-size:clamp(20px,4vw,24px);line-height:1.85;white-space:pre-wrap}
+.word{font:inherit;display:inline;min-height:0;padding:0 1px;background:none;color:inherit;border:0;border-radius:3px;text-align:left}
+.word:hover,.word:focus-visible{background:var(--light);color:var(--violet)}
+.quote{border-left:3px solid #b6abeb;padding-left:11px}
+.entry{padding:12px 0;border-top:1px solid var(--edge)}
+.term{font-size:1.65rem;color:#2d206d;margin-bottom:5px}
+dialog{width:min(510px,calc(100% - 16px));max-width:100%;max-height:calc(100% - 16px);overflow:auto;border:1px solid var(--edge);border-radius:15px;padding:clamp(13px,4vw,20px);background:white;color:var(--ink)}
+dialog::backdrop{background:#20234291}
+#closeLookup{float:right;margin-left:6px}
+#saveWord{width:100%}
+#status{position:sticky;bottom:8px;width:max-content;max-width:100%;margin:0 auto;padding:7px 13px;border-radius:8px;background:var(--ink);color:white;z-index:1}
+#status:empty{display:none}
+#storageIssue{color:#86243e}
+details{margin-top:12px}summary{cursor:pointer;color:var(--violet);font-weight:650}
+</style>
+</head>
+<body>
+<nav aria-label="英文伴读" role="tablist">
+<button id="tab-read" role="tab" aria-controls="read" aria-selected="true">阅读</button>
+<button id="tab-words" role="tab" aria-controls="words" aria-selected="false">生词本</button>
+<button id="tab-review" role="tab" aria-controls="review" aria-selected="false">复习</button>
+<button id="tab-data" role="tab" aria-controls="data" aria-selected="false">词典与备份</button>
+</nav>
+<main>
+<p id="storageIssue" role="alert" hidden>当前浏览器无法保存本地数据。关闭页面前请导出备份。</p>
+<section id="read" role="tabpanel" aria-labelledby="tab-read">
+<div class="card">
+<h2>打开一段英文</h2>
+<label for="draft" class="muted">粘贴原文，或导入 UTF-8 编码的 TXT 文件。</label>
+<textarea id="draft" placeholder="在这里粘贴你想读的英文……"></textarea>
+<div class="actions"><button class="primary" id="start">开始阅读</button><button id="pickTxt">导入 TXT</button><button id="sample">试读示例</button></div>
+<input id="txt" type="file" accept=".txt,text/plain" hidden>
+</div>
+<div class="card" id="reader" hidden><h2>阅读正文</h2><p class="muted">点一个英文单词，查看释义和所在原句。</p><div id="passage" lang="en"></div></div>
+</section>
+<section id="words" role="tabpanel" aria-labelledby="tab-words" hidden><div class="card"><h2>生词本</h2><p id="wordsInfo" class="muted"></p><div id="wordList"></div></div></section>
+<section id="review" role="tabpanel" aria-labelledby="tab-review" hidden><div class="card"><h2>今日复习</h2><p class="muted">以收藏日为第 0 天，在第 1、2、4、7、15 天复习。</p><div id="reviewArea"></div></div></section>
+<section id="data" role="tabpanel" aria-labelledby="tab-data" hidden>
+<div class="card"><h2>离线词典</h2><p>内置释义由本工具编写，包含常见词和乔布斯传阅读相关词汇。短释义供阅读参考，请结合原句理解。</p>
+<p id="dictionaryInfo" class="muted"></p>
+<button class="primary" id="pickDictionary">导入词典</button><input id="dictionaryFile" type="file" accept=".json,.tsv,.txt,application/json,text/plain" hidden>
+<details><summary>查看词典文件格式</summary><p>使用 UTF-8 编码。TSV 每行一个词，英文词与中文释义之间按一次 Tab，也可以导入下列格式的 JSON。词典来源为你选择的文件，导入释义优先显示。</p><code>{"invent":"发明；创造","vision":"愿景；视力"}</code></details></div>
+<div class="card"><h2>本地备份</h2><p>阅读正文、生词、复习进度和导入词典保存在当前浏览器。完整备份可迁移到另一台设备。恢复备份会替换当前数据。</p>
+<div class="actions"><button class="primary" id="exportBackup">导出备份</button><button id="pickBackup">恢复备份</button></div><input id="backupFile" type="file" accept=".json,application/json" hidden>
+</div>
+</section>
+<p id="status" role="status"></p>
+</main>
+<dialog id="lookup" aria-labelledby="lookupTerm">
+<button id="closeLookup" aria-label="关闭查词">关闭</button>
+<h2 id="lookupTerm" class="term english" lang="en"></h2>
+<p id="definition"></p><p id="source" class="muted"></p>
+<p id="original" class="quote english" lang="en"></p>
+<div id="definitionEditor" hidden><label for="userDefinition">补充中文释义（可选）</label><input id="userDefinition" type="text"></div>
+<button class="primary" id="saveWord">保存生词和原句</button>
+</dialog>
+</body>
+</html>

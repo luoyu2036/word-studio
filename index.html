@@ -2,120 +2,15 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
-<meta name="theme-color" content="#202342">
-<meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="manifest" href="./manifest.webmanifest">
-<link rel="apple-touch-icon" href="./icon-192.png">
-<link rel="icon" href="./icon-192.png">
 <link rel="stylesheet" href="./app.css">
 <title>单词练习册</title>
-<script defer src="./study.js"></script>
-<script defer src="./app.js"></script>
-<script defer src="./home-sync.js"></script>
+<script defer src="./open-spell.js"></script>
 </head>
-<body>
-<header><div class="shell top">
-<div class="brand"><span aria-hidden="true">Aa</span><h1>单词练习册</h1></div>
-<label class="accent"><span>朗读口音</span><select id="accent"><option value="en-US">美音</option><option value="en-GB">英音</option></select></label>
-</div></header>
-<main class="shell">
-<p id="storage" class="notice" hidden>本地存储不可用。请在关闭网页前导出备份。</p>
-
-<section id="weeklyRetention" class="card" hidden aria-label="每周留存"></section>
-<p id="offlineStatus" class="hint" role="status" hidden></p>
-<nav aria-label="学习功能">
-<button data-tab="review" aria-current="page">认读<span id="dueCount" hidden></span></button><button data-tab="learn">学新词</button><button data-tab="spell">默写</button><button data-tab="reading">短文</button><button data-tab="library">词库与进度</button>
-</nav>
-<button type="button" id="dailyTaskLink" class="soft" hidden>12 月 16 日学习任务</button>
-<section id="task" hidden aria-labelledby="dailyTitle">
-<div class="section-head"><h2 id="dailyTitle">12 月 15 日学习任务</h2><span id="dailyCount"></span></div>
-<div class="card" id="dailyCard"></div>
-</section>
-<section id="learn" aria-labelledby="learnHeading">
-<div class="section-head"><h2 id="learnHeading">学新词</h2><span id="learnCount"></span></div>
-<div class="list-bar">
-<select id="learnSource" aria-label="选择学习词单" hidden></select>
-<span id="learnStep" aria-live="polite" hidden></span>
-</div>
-<progress id="learnProgress" aria-label="本遍已学单词数" hidden></progress>
-<div id="learnEmpty" class="card" aria-live="polite" hidden></div>
-<article id="learnCard" class="card">
-<h3 id="word" class="word" lang="en"></h3>
-<div class="phonetics"><span id="ipa" lang="en"></span><span id="chunks" lang="en" hidden></span></div>
-<p id="spellingBreakdownRow" class="hint" hidden>拆分记拼写 <strong id="spellingBreakdown" lang="en"></strong></p>
-<div class="actions"><button id="speakWord" class="soft">🔊 听单词</button><button id="slowWord">慢速</button></div>
-<div class="example" id="exampleBlock"><div class="label">例句</div><p id="example" lang="en"></p><p id="translation" class="translation"></p><div class="actions"><button id="speakExample" class="soft">🔊 听例句</button><button id="slowExample">慢速</button></div></div>
-<p id="learnPrompt"></p>
-<div id="learnOptions" class="recognition-options"></div>
-<div aria-live="polite"><p id="learnResult" class="label" hidden></p><p id="meaning" class="meaning" hidden></p></div>
-</article>
-<div id="learnControls" hidden>
-<div class="actions controls"><button id="unsure">还不熟</button><button id="remembered" class="primary">记住了</button></div>
-<p class="hint" id="learnNote"></p>
-</div>
-<details id="learnTotals" class="card" hidden>
-<summary>查看每个词的累计学习次数</summary>
-<div id="learnWordCounts"></div>
-</details>
-</section>
-<section id="spell" aria-labelledby="spellHeading" hidden>
-<div class="section-head">
-<h2 id="spellHeading">默写</h2>
-<button type="button" id="spellGoalStatus" class="soft" aria-controls="spellSettings" aria-expanded="false">设置词量</button>
-</div>
-<form id="spellSettings" class="card" hidden>
-<div class="actions goal-input">
-<label for="spellGoal">今日词量</label>
-<input id="spellGoal" type="number" min="1" max="9999" step="1" required inputmode="numeric" enterkeyhint="done" aria-describedby="spellGoalStatus">
-<span>个</span>
-<button type="submit" class="primary">设置</button>
-</div>
-<div class="actions" id="goalPresets">
-<button type="button" data-count="3">3 个</button>
-<button type="button" data-count="6">6 个</button>
-<button type="button" data-count="10">10 个</button>
-<button type="button" data-count="15">15 个</button>
-</div>
-<p id="spellCapacity" class="hint" hidden></p>
-</form>
-<div id="spellMeter"><span id="spellCount" aria-live="polite"></span><progress id="spellProgress" aria-label="今日默写进度"></progress></div>
-<div class="card" id="spellCard"></div>
-<p id="extraNote" class="hint" hidden></p>
-<p id="spellStarter" class="hint" hidden>这台设备还没有认读记录，先用内置词练习。</p>
-</section>
-<section id="review" aria-labelledby="reviewHeading" hidden>
-<div class="section-head"><h2 id="reviewHeading">认读复习</h2><span id="reviewCount"></span></div>
-<p class="description">认读和常规新词每天合计最多 12 题。今日词单可在「学新词」里反复练习。</p>
-<div class="card" id="reviewCard"></div>
-</section>
-<section id="reading" aria-labelledby="readingHeading" hidden><h2 id="readingHeading">短文</h2><div id="readingPassages"></div></section>
-<section id="library" aria-labelledby="libraryHeading" hidden>
-<div class="section-head"><h2 id="libraryHeading">词库与进度</h2><span id="libraryCount"></span></div>
-<div class="card"><label for="newWordLimit">每日新词设置（5–15 个）</label> <input id="newWordLimit" type="number" min="5" max="15" value="8"></div>
-<div class="card"><h3>粘贴词库</h3>
-<label for="wordPaste">每行一词，至少提供英文和中文，用 Tab 或竖线分隔。</label>
-<p class="hint">格式为 英文 | 中文 | 音标 | 拆块 | 例句 | 中文翻译。后面四项可留空。</p>
-<textarea id="wordPaste" rows="4" placeholder="read | 阅读 | /riːd/ | r·ead | I read every day."></textarea>
-<button id="addWords" class="primary">添加到词库</button>
-<p id="pasteStatus" role="status" class="hint"></p></div>
-<div class="card"><h3>学习进度</h3><p id="progressSummary"></p>
-<div class="actions"><button id="exportJson" class="soft">导出 JSON 备份</button><button id="exportText">导出老师版 TXT</button><button id="importJson">导入 JSON</button><input type="file" id="importFile" accept=".json,application/json" hidden></div>
-<p id="backupHint" class="hint">学习进度保存在这个浏览器。导入 JSON 会合并已有记录。</p></div>
-<div class="card"><h3>回家同步</h3>
-<label for="homePairing">第一次使用，粘贴你原来的 Wi-Fi 配对链接</label>
-<input id="homePairing" type="url" autocomplete="off" placeholder="家里的 Wi-Fi 配对链接">
-<button id="homeConnect" type="button" class="primary">回家同步</button>
-<p id="homeSyncStatus" role="status" class="hint" hidden></p></div>
-
-<div class="card spelling-groups" id="librarySpellGroups"></div>
-<div class="card"><h3>导入的学习记录</h3><div id="lessonHistory"></div></div>
-<div class="card"><h3>错词记录</h3><div id="errors"></div></div>
-</section>
-<p id="speechStatus" class="notice" role="status" hidden></p>
-<p id="appStatus" role="status" hidden></p>
-</main>
-</body>
+<body><main class="shell">
+<h1>单词练习册</h1>
+<a href="./spell.html">开始学习</a>
+</main></body>
 </html>
-

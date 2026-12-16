@@ -7,7 +7,7 @@
 #learnCard .meaning{margin:4px 0 0;color:var(--violet);font-size:1.4rem}
 .list-bar,.word-count{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
 .list-bar{margin-bottom:9px}
-#learnSource{background-color:white;border-color:var(--edge);color:var(--violet);font-size:.93rem;font-weight:650;max-width:100%;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%)}
+#learnSource,#taskPicker{background-color:white;border-color:var(--edge);color:var(--violet);font-size:.93rem;font-weight:650;max-width:100%;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%)}
 #learnStep{color:var(--muted);font-size:.91rem;font-variant-numeric:tabular-nums}
 #learnEmpty button{margin-top:15px;width:100%}
 #learnTotals{padding:12px 16px;margin-top:14px}
@@ -30,7 +30,7 @@ h2{font-size:1.3rem}h3{font-size:1.1rem}
 .accent span{color:#e4e1fa}
 select{appearance:none;background:#393c60;color:white;border:1px solid #9293b6;border-radius:9px;padding:7px 23px 7px 8px;font:inherit;min-height:44px;background-image:linear-gradient(45deg,transparent 50%,white 50%),linear-gradient(135deg,white 50%,transparent 50%);background-position:calc(100% - 12px) center,calc(100% - 8px) center;background-size:4px 4px;background-repeat:no-repeat}
 main{padding:16px 0 calc(28px + env(safe-area-inset-bottom))}
-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;padding:4px;background:#e8e5f8;border-radius:14px;margin-bottom:19px}
+nav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;background:#e8e5f8;border-radius:14px}
 button{cursor:pointer;min-height:44px;border:1px solid var(--edge);border-radius:10px;background:#fff;color:var(--violet);padding:8px 13px;font:inherit;font-weight:650}
 button:disabled{opacity:.5;cursor:default}
 nav button{background:transparent;border-color:transparent;padding:4px 1px;font-size:clamp(.81rem,3.7vw,.98rem);color:#393654}
@@ -68,7 +68,7 @@ form label,.card h3{font-weight:700}
 html{scroll-padding-top:env(safe-area-inset-top);scroll-padding-bottom:calc(84px + env(safe-area-inset-bottom))}
 header{position:sticky;top:0;z-index:6;padding-top:max(16px,env(safe-area-inset-top))}
 main{padding-bottom:calc(100px + env(safe-area-inset-bottom))}
-nav{position:fixed;z-index:5;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom));width:min(600px,calc(100% - 32px));grid-template-columns:1fr 1fr 1fr 1.35fr;margin:0;padding:5px 7px;border:1px solid #d9d7ea;box-shadow:0 5px 22px #201d5033}
+nav{position:fixed;z-index:5;left:50%;transform:translateX(-50%);bottom:calc(10px + env(safe-area-inset-bottom));width:min(600px,calc(100% - 24px));padding:5px 6px;border:1px solid #d9d7ea;box-shadow:0 5px 22px #201d5033}
 nav button{white-space:nowrap;font-size:clamp(.875rem,3.6vw,.95rem)}
 #dueCount{margin-left:2px;padding:1px 3px}
 .controls button{flex:1;padding-inline:5px}
@@ -80,7 +80,10 @@ nav button{white-space:nowrap;font-size:clamp(.875rem,3.6vw,.95rem)}
 
 .reading-passage{white-space:pre-line;line-height:1.8}
 
-nav{grid-template-columns:repeat(4,minmax(0,1fr)) minmax(76px,1.5fr)}
+.reading-switch{display:flex;gap:4px;padding:3px;background:#e8e5f8;border-radius:12px}
+.reading-switch button{background:transparent;border:0;padding:5px 12px;color:var(--muted);font-size:.94rem}
+.reading-switch [aria-pressed=true]{color:var(--violet);background:white;box-shadow:0 1px 4px #241b501d}
+#bookReader{display:block;width:100%;height:calc(100vh - 270px);height:calc(100dvh - 270px - env(safe-area-inset-bottom) - env(safe-area-inset-top));min-height:355px;border:0}
 
 /* Dictation */
 #spellGoalStatus{font-size:.94rem;padding:7px 12px}
@@ -94,8 +97,8 @@ nav{grid-template-columns:repeat(4,minmax(0,1fr)) minmax(76px,1.5fr)}
 .goal-input input,#newWordLimit{border-radius:10px;border:1px solid #aaa4c2;padding:9px 12px;font:inherit;background:white;color:var(--ink)}
 .goal-input input{min-width:0;flex:1;width:0;padding:7px 4px;text-align:center;font-size:1.15rem;font-weight:650}
 #newWordLimit{max-width:100%}
-#spellMeter{display:flex;align-items:center;gap:14px;margin-bottom:12px;font-size:.9rem;color:var(--muted);font-variant-numeric:tabular-nums}
-#spellProgress{flex:1;min-width:0;height:8px;accent-color:var(--violet);border:0;border-radius:8px}
+#spellMeter,#dailyMeter{display:flex;align-items:center;gap:14px;margin-bottom:12px;font-size:.9rem;color:var(--muted);font-variant-numeric:tabular-nums}
+#spellProgress,#dailyProgress{flex:1;min-width:0;height:8px;accent-color:var(--violet);border:0;border-radius:8px}
 progress::-webkit-progress-bar{background:#dedbf1;border-radius:8px}
 progress::-webkit-progress-value{background:var(--violet);border-radius:8px}
 #spellCard{padding:clamp(14px,4vw,22px)}
@@ -110,7 +113,7 @@ progress::-webkit-progress-value{background:var(--violet);border-radius:8px}
 .spell-actions{display:grid;grid-template-columns:1fr 2fr}
 .spell-next,.spell-correction button{width:100%}
 #spellCard h3 + .spell-next{margin:12px 0 4px}
-#dailyTaskLink{margin-bottom:12px;width:100%}
+#taskPicker{max-width:64%}
 #dailyCard>.primary,#dailyCard .spell-correction button{width:100%;margin-top:10px}
 #dailyCard .reading-passage{margin-bottom:10px}
 #dailyCard .feedback span{display:block}

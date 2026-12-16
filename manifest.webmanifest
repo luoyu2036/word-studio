@@ -3,7 +3,7 @@
   "name": "单词练习册",
   "short_name": "单词练习册",
   "lang": "zh-CN",
-  "start_url": "./",
+  "start_url": "./spell.html",
   "scope": "./",
   "display": "standalone",
   "background_color": "#f4f3ff",

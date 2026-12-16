@@ -373,8 +373,6 @@ function shuffle(items) {
 function show(tab) {
   if (page !== tab) window.scrollTo(0,0);
   page = tab;
-  $("task").hidden = tab !== "task";
-  $("dailyTaskLink").hidden = tab === "task" && taskDate === nextTaskDate;
   message("speechStatus","");
   message("appStatus","");
   for (const control of document.querySelectorAll("[data-tab]")) {
@@ -471,19 +469,30 @@ function spellingBreakdown(item) {
   if (!item.chunks) return "";
   return item.word + " = " + item.chunks.replace(/\s*[·+]\s*/g," + ");
 }
+function selectReading(book) {
+  const reader = $("bookReader");
+  if (!reader) return;
+  if (book && !reader.hasAttribute("src")) reader.src = "./reader.html";
+  reader.hidden = !book;
+  $("readingPassages").hidden = book;
+  $("showPassages").setAttribute("aria-pressed",String(!book));
+  $("showBook").setAttribute("aria-pressed",String(book));
+}
 function renderReading() {
   const root = $("readingPassages");
   const passages = new Map();
   for (const row of state.lessons) if (row.passage) passages.set(row.passage,row.readingStatus || "");
-  passages.delete(dailyPassage);
-  passages.delete(nextPassage);
-  const nextArticle = node("article","","card");
-  nextArticle.append(node("h3","12 月 16 日短文"),node("p","this = 这个","hint"),readingWithGlosses(nextPassage),
-    button("进入 12 月 16 日任务",() => openTask(nextTaskDate),"soft"));
-  const dailyArticle = node("article","","card");
-  dailyArticle.append(node("h3","12 月 15 日短文"),readingWithGlosses(dailyPassage),
-    button("进入 12 月 15 日任务",() => openTask(dailyDate),"soft"));
-  root.replaceChildren(node("p","点带下划线的词，查看中文和发音。","description"),nextArticle,dailyArticle);
+  root.replaceChildren(node("p","点带下划线的词，查看中文和发音。","description"));
+  for (const date of taskDates) {
+    const {passage,hint} = taskDays[date];
+    if (!passage) continue;
+    passages.delete(passage);
+    const article = node("article","","card");
+    article.append(node("h3",taskLabel(date)+"短文"));
+    if (hint) article.append(node("p",hint,"hint"));
+    article.append(readingWithGlosses(passage),button("进入这天的任务",() => openTask(date),"soft"));
+    root.append(article);
+  }
   for (const [text,status] of passages) {
     const article = node("article","","card");
     if (status) article.append(node("p",status,"hint"));
@@ -659,7 +668,10 @@ function setupWritingView() {
 document.querySelectorAll("[data-tab]").forEach(control => control.addEventListener("click",() => show(control.dataset.tab)));
 setupSpellGoal();
 setupWritingView();
-$("dailyTaskLink").addEventListener("click",() => openTask(nextTaskDate));
+taskDate = latestTask();
+$("taskPicker").addEventListener("change",event => openTask(event.target.value));
+$("showPassages")?.addEventListener("click",() => selectReading(false));
+$("showBook")?.addEventListener("click",() => selectReading(true));
 ensureDailyWords();
 $("accent").value = state.accent;
 $("accent").addEventListener("change",() => {
@@ -734,6 +746,13 @@ document.addEventListener("visibilitychange",() => {
   renderSunday();
 });
 if ("serviceWorker" in navigator && isSecureContext) {
+  // Let an active learner finish their answer before switching to a new version.
+  if (navigator.serviceWorker.controller) {
+    navigator.serviceWorker.addEventListener("controllerchange",() => {
+      $("offlineStatus").replaceChildren("新版已就绪 ",button("刷新使用",() => location.reload(),"soft"));
+      $("offlineStatus").hidden = false;
+    });
+  }
   message("offlineStatus","正在下载离线课程…");
   navigator.serviceWorker.register("./sw.js").then(() => navigator.serviceWorker.ready).then(() => {
     message("offlineStatus","已准备好离线使用");
@@ -741,8 +760,16 @@ if ("serviceWorker" in navigator && isSecureContext) {
 }
 function openWorkbookPage() {
   const date = location.hash.slice(6);
+  const unified = location.pathname.endsWith("/spell.html");
   if (location.hash.startsWith("#task-") && own(taskDays,date)) openTask(date);
-  else show(location.hash === "#spell" ? "spell" : "review");
+  else if (location.hash === "#spell") show("spell");
+  else if (location.hash === "#reader" && $("bookReader")) {
+    show("reading");
+    selectReading(true);
+  } else if (unified && own(taskDays,dateLabel(day()))) openTask(dateLabel(day()));
+  else show(unified ? "spell" : "review");
+  // Preserve the local sync service's pairing fragment on its own origin.
+  if (unified && location.hash) history.replaceState(null,"",location.pathname);
 }
 window.addEventListener("hashchange",openWorkbookPage);
 openWorkbookPage();

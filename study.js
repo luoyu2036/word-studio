@@ -991,10 +991,21 @@ Object.assign(dailyTips,{
 });
 const taskDays = {
   [dailyDate]:{questions:dailyQuestions,passage:dailyPassage,reading:dailyReading},
-  [nextTaskDate]:{questions:nextQuestions,passage:nextPassage,reading:nextReading}
+  [nextTaskDate]:{questions:nextQuestions,passage:nextPassage,reading:nextReading,hint:"this = 这个"}
 };
-let taskDate = nextTaskDate;
+const taskDates = Object.keys(taskDays).sort().reverse();
+let taskDate;
+function taskLabel(date) {
+  const [year,month,dayOfMonth] = date.split("-");
+  const yearLabel = Number(year) === new Date().getFullYear() ? "" : year+" 年 ";
+  return yearLabel+Number(month)+" 月 "+Number(dayOfMonth)+" 日";
+}
+function latestTask() {
+  const today = dateLabel(day());
+  return taskDates.find(date => date <= today) || taskDates.at(-1);
+}
 function openTask(date) {
+  if (!own(taskDays,date)) return;
   taskDate = date;
   show("task");
 }
@@ -1041,22 +1052,31 @@ function ensureDailyWords(includeReview = false) {
 function renderDailyTask() {
   const root = $("dailyCard");
   const task = loadDailyTask();
-  const {questions,passage,reading} = taskDays[taskDate];
+  const {questions,passage,reading,hint} = taskDays[taskDate];
   const extraCount = questions.length-5;
-  const title = "12 月 "+taskDate.slice(-2)+" 日";
-  $("dailyTitle").textContent = title+"学习任务";
+  const today = dateLabel(day());
+  $("dailyTitle").textContent = today === taskDate ? "今日任务" : "学习任务";
+  const picker = $("taskPicker");
+  picker.replaceChildren(...taskDates.map(date => new Option(taskLabel(date),date)));
+  picker.value = taskDate;
   root.replaceChildren();
-  if (dateLabel(day()) < taskDate) {
+  const progress = $("dailyProgress");
+  progress.hidden = today < taskDate;
+  if (today < taskDate) {
     $("dailyCount").textContent = "保底 5 题 · 选做 "+extraCount+" 题";
-    root.append(node("h3",title+"开始"),node("p","先做 3 道默写和 2 道认读，完成后可自选继续。"),
-      button("查看 12 月 15 日任务",() => openTask(dailyDate),"soft"));
+    root.append(node("h3",taskLabel(taskDate)+"开始"),node("p","完成保底 5 题后，可以自行决定是否继续。"));
+    const available = latestTask();
+    if (available <= today) root.append(button("查看 "+taskLabel(available)+"任务",() => openTask(available),"soft"));
     return;
   }
   ensureDailyWords(true);
   const index = questions.findIndex((_,i) => !own(task.results,i));
+  progress.max = task.standard ? extraCount : 5;
+  progress.value = index < 0 ? progress.max : task.standard ? index-5 : index;
   if (index < 0 || (index === 5 && !task.standard)) {
     $("dailyCount").textContent = index < 0 ? questions.length+" / "+questions.length : "保底 5 / 5";
-    root.append(node("h3",index < 0 ? "全部任务已完成" : "今天已完成 · 保底 5 题"));
+    root.append(node("h3",index < 0 ? "全部任务已完成" :
+      today === taskDate ? "今天已完成 · 保底 5 题" : "保底 5 题已完成"));
     if (index === 5) root.append(button("继续标准任务 · "+extraCount+" 题",() => {
       task.standard = true;
       saveDailyTask(task);
@@ -1083,7 +1103,7 @@ function renderDailyTask() {
   }
   if (mode === "reading") {
     root.append(readingWithGlosses(passage),node("h3",reading[word][0]));
-    if (taskDate === nextTaskDate) root.append(node("p","this = 这个","hint"));
+    if (hint) root.append(node("p",hint,"hint"));
     if (!word && taskDate === dailyDate) root.append(node("p","这题上次已答对，今天再复习一次。","hint"));
     options(reading[word].slice(1),reading[word][1]);
   } else if (mode === "spell" || mode === "sentence") {
@@ -1175,7 +1195,7 @@ function renderDailyTask() {
     const position = task.pending.practiced || 0;
     if (practice[position]) {
       const target = practice[position];
-      const copy = spellingInput("spellCopy","照着拼写一遍");
+      const copy = spellingInput("dailyCopy","照着拼写一遍");
       const form = node("form","","spell-correction");
       const submit = node("button","确认","primary");
       submit.type = "submit";
