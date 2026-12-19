@@ -10,16 +10,18 @@
 <link rel="apple-touch-icon" href="./icon-192.png">
 <link rel="icon" href="./icon-192.png">
 <link rel="stylesheet" href="./app.css?v=17">
-<link rel="stylesheet" href="./course.css">
+<link rel="stylesheet" href="./course.css?v=19">
 <title>单词练习册</title>
 <script defer src="./foundation.js"></script>
 <script defer src="./topics.js"></script>
 <script defer src="./practice.js"></script>
-<script defer src="./study.js?v=17"></script>
-<script defer src="./course.js"></script>
-<script defer src="./app.js?v=18"></script>
-<script defer src="./home-sync.js"></script>
-<script async src="./course-audio.js?v=18"></script>
+<script defer src="./dec19.js"></script>
+<script defer src="./day-five.js"></script>
+<script defer src="./study.js?v=19"></script>
+<script defer src="./course.js?v=19"></script>
+<script defer src="./app.js?v=19"></script>
+<script defer src="./home-sync.js?v=19"></script>
+<script async src="./course-audio.js?v=19"></script>
 </head>
 <body>
 <header><div class="shell top">
@@ -31,6 +33,7 @@
 
 <section id="weeklyRetention" class="card" hidden aria-label="每周留存"></section>
 <p id="offlineStatus" class="hint" role="status" hidden></p>
+<div id="dailySync" hidden><button class="soft" id="dailySend">同步今日学习记录</button><span id="dailySyncNote" class="hint" role="status"></span></div>
 <nav aria-label="学习功能">
 <button data-tab="task">任务</button>
 <button data-tab="review">认读<span id="dueCount" hidden></span></button>
@@ -41,6 +44,8 @@
 </nav>
 <section id="task" hidden aria-labelledby="dailyTitle">
 <div class="section-head"><h2 id="dailyTitle">学习任务</h2><select id="taskPicker" aria-label="选择学习任务日期"></select></div>
+<button class="soft" id="tomorrowLesson" hidden>查看 12 月 19 日任务 · 第 5 天</button>
+<p class="lesson-stage" id="dayFiveStage" hidden></p>
 <div id="courseOverview" hidden></div>
 <div id="dailyMeter"><span id="dailyCount" aria-live="polite"></span><progress id="dailyProgress" aria-label="本组已完成题数"></progress></div>
 <div class="card" id="dailyCard"></div>
@@ -115,6 +120,7 @@
 <section id="library" aria-labelledby="libraryHeading" hidden>
 <div class="section-head"><h2 id="libraryHeading">词库与进度</h2><span id="libraryCount"></span></div>
 <div id="courseReport" class="card"></div>
+<details id="focusReport" class="card"><summary>易错词 · 1、2、4、7 天复习</summary><div id="focusRows"></div></details>
 <div class="card"><label for="newWordLimit">每日新词设置（5–15 个）</label> <input id="newWordLimit" type="number" min="5" max="15" value="8"></div>
 <div class="card"><h3>粘贴词库</h3>
 <label for="wordPaste">每行一词，至少提供英文和中文，用 Tab 或竖线分隔。</label>

@@ -33,3 +33,16 @@
 }
 body.writing #courseOverview,body.writing #courseDetails{display:none}
 body.writing #dailyCard{padding:12px}
+#tomorrowLesson{width:100%;margin-bottom:12px}
+#dailySync{margin:0 0 10px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+#dailySync button{font-size:.88rem}
+#dailySync .hint{margin:0;font-size:.82rem}
+body.writing #dailySync{display:none}
+#dayFiveStage{font-weight:600;font-size:.92rem;color:var(--plan-ink);margin-bottom:8px}
+#dailyCard .lesson-audio{gap:6px;flex-wrap:wrap;margin-top:9px}
+#dailyCard .lesson-audio button{font-size:.92rem;padding:6px 10px}
+#dailyCard .feedback .example-pair{padding-top:6px;margin-top:9px;border-top:1px solid #716ba333}
+#dailyCard .spell-correction .meaning{font-size:1.1rem}
+#focusReport summary{font-weight:650;cursor:pointer;color:var(--violet)}
+#focusRows details{padding-block:7px;border-bottom:1px solid var(--edge)}
+#focusRows summary{padding-block:6px;cursor:pointer}

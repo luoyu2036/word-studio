@@ -22,7 +22,8 @@ const seed = [
 const spelling = /^[a-z]+(?:['-][a-z]+)*$/;
 const errorLabels = ["漏字母", "顺序换了", "拼成别的词", "其他拼写错误"];
 const makeWord = ([word, meaning, ipa = "", chunks = "", example = "", translation = ""]) => ({word, meaning, ipa, chunks, example, translation});
-const focusWords = new Set(["help","change","start","try"]);
+const focusWords = new Set(["help","change","start","try",...dayFive.focus]);
+const wordLabel = word => word==="i" ? "I" : word;
 const initial = () => ({
   words:seed.map(makeWord),
   cards:{},
@@ -234,14 +235,17 @@ function mergeImport(payload) {
   const lessons = state.lessons.slice();
   let added = 0;
   for (const item of incoming.words) {
+    const incomingStamp=Date.parse(incoming.learning?.[item.word]?.last_studied_at)||0;
+    const existingStamp=Date.parse(state.learning[item.word]?.last_studied_at)||0;
+    const newer=incomingStamp>existingStamp;
     if (!words.has(item.word)) {
       words.set(item.word,item);
       added++;
     } else if (!lessonOnly) {
       const old = words.get(item.word);
-      words.set(item.word,Object.fromEntries(Object.entries(old).map(([key,value]) => [key,value || item[key]])));
+      words.set(item.word,Object.fromEntries(Object.entries(old).map(([key,value]) => [key,newer ? item[key]||value : value||item[key]])));
     }
-    if (!own(cards,item.word) && own(incoming.cards,item.word)) {
+    if ((!own(cards,item.word) || newer) && own(incoming.cards,item.word)) {
       Object.defineProperty(cards,item.word,{value:incoming.cards[item.word],enumerable:true,writable:true,configurable:true});
     }
   }
@@ -380,6 +384,7 @@ function classify(answer, target) {
 }
 function oneSpellingEdit(answer, target) {
   if (!spelling.test(answer) || answer === target || Math.abs(answer.length-target.length) > 1) return false;
+  if (answer.length===target.length && [...answer].sort().join("")===[...target].sort().join("")) return true;
   let index = 0;
   while (index < Math.min(answer.length,target.length) && answer[index] === target[index]) index++;
   if (answer.length !== target.length) {
@@ -490,11 +495,15 @@ function displayWord(item) {
   }
   if (["in","it","or"].includes(word.word)) word.chunks = "";
   if (word.word === "start") word.chunks = "star + t";
+  if (dayFive.actions.includes(word.word) && !history.some(row=>row.date>dayFive.date)) {
+    Object.assign(word,dayFive.vocab.get(word.word));
+  }
+  if (dayFive.chunks[word.word]) word.chunks=dayFive.chunks[word.word];
   return word;
 }
 function spellingBreakdown(item) {
   if (!item.chunks) return "";
-  return item.word + " = " + item.chunks.replace(/\s*[·+]\s*/g," + ");
+  return wordLabel(item.word) + " = " + item.chunks.replace(/\s*[·+]\s*/g," + ");
 }
 function selectReading(book) {
   const reader = $("bookReader");
@@ -517,7 +526,11 @@ function renderReading() {
     const article = node("article","","card");
     article.append(node("h3",taskLabel(date)+"短文"));
     if (hint) article.append(node("p",hint,"hint"));
-    article.append(readingWithGlosses(passage),button("进入这天的任务",() => openTask(date),"soft"));
+    article.append(readingWithGlosses(passage));
+    if (date===dayFive.date) {
+      article.append(button("听短文",()=>speak(passage),"soft"),button("慢速",()=>speak(passage,true)));
+    }
+    article.append(button("进入这天的任务",() => openTask(date),"soft"));
     root.append(article);
   }
   for (const [text,status] of passages) {
@@ -551,7 +564,8 @@ function readingWithGlosses(text) {
         selected = link;
         link.setAttribute("aria-pressed","true");
         const word = displayWord(item);
-        definition.append(node("strong",word.word+" · "+word.meaning));
+        definition.append(node("strong",wordLabel(word.word)+" · "+word.meaning));
+        if (dayFive.tips[word.word]) definition.append(node("p",dayFive.tips[word.word],"hint"));
         if (word.word === "right") definition.append(node("p",dailyTips.right,"hint"));
         if (word.chunks) definition.append(node("p",spellingBreakdown(word),"hint"));
         const audio = node("div","","actions");
@@ -566,6 +580,7 @@ function readingWithGlosses(text) {
 }
 function renderLibrary() {
   course.report();
+  renderFocusRows();
   renderSpellingLibrary();
   $("libraryCount").textContent = state.words.length + " 个单词";
   const errors = state.attempts.filter(item => item.error);
@@ -576,9 +591,9 @@ function renderLibrary() {
   const history = $("lessonHistory");
   history.replaceChildren();
   if (!state.lessons.length) history.append(node("p","暂无导入的学习记录。","hint"));
-  for (const record of state.lessons.slice().reverse()) {
+  for (const record of state.lessons.slice().reverse().sort((a,b)=>b.date.localeCompare(a.date))) {
     const row = node("div","","error-entry");
-    row.append(node("strong",record.word + " · " + record.meaning + (record.difficult ? " · 难点" : "")),
+    row.append(node("strong",wordLabel(record.word) + " · " + record.meaning + (record.difficult ? " · 难点" : "")),
       node("p",record.date + " · 认读 " + record.recognition + " · 拼写 " + record.spellingResult +
       (record.variants.length ? " · 历史拼法 " + record.variants.join("、") : "") +
       (record.note ? " · " + record.note : ""),"hint"));
@@ -591,7 +606,7 @@ function renderLibrary() {
   if (!errors.length) container.append(node("p","暂无错词记录。","hint"));
   for (const item of errors.slice().reverse()) {
     const row = node("div","","error-entry");
-    row.append(node("strong",item.word + " · " + item.error),node("p","输入 " + item.entered + " · " + new Date(item.at).toLocaleString("zh-CN"),"hint"));
+    row.append(node("strong",wordLabel(item.word) + " · " + item.error),node("p","输入 " + item.entered + " · " + new Date(item.at).toLocaleString("zh-CN"),"hint"));
     container.append(row);
   }
 }
@@ -698,6 +713,7 @@ setupSpellGoal();
 setupWritingView();
 taskDate = latestTask();
 $("taskPicker").addEventListener("change",event => event.target.value==="course" ? course.open() : course.legacy(event.target.value));
+$("tomorrowLesson").addEventListener("click",()=>course.legacy(dayFive.date));
 $("showPassages")?.addEventListener("click",() => selectReading(false));
 $("showBook")?.addEventListener("click",() => selectReading(true));
 ensureDailyWords();
@@ -769,9 +785,14 @@ $("importFile").addEventListener("change",async event => {
     message("appStatus","导入失败。"+(error instanceof SyntaxError ? "请检查 JSON 文件。" : error.message));
   }
 });
+let workbookDay=day();
 document.addEventListener("visibilitychange",() => {
   if (document.hidden) return;
-  if (page==="task" && course.active && !course.backup.days[dateLabel(day())]) course.open();
+  if (workbookDay!==day()) {
+    workbookDay=day();
+    dayFive.ensureLists();
+    if (page==="task" && !$("dailyAnswer")?.value && !$("dailyCopy")?.value) course.open();
+  }
   refreshBadge();
   if (page === "learn" && learnDay !== day()) renderLearn();
   if (page === "spell") refreshSpelling(!spellView);

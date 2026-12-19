@@ -1,0 +1,31 @@
+"use strict";
+
+const dec19Vocabulary = [
+  ["one","一","/wʌn/","o + ne","I need one filter.","我需要一个过滤器。"],
+  ["two","二","/tuː/","t + w + o","I need two sensors.","我需要两个传感器。"],
+  ["three","三","/θriː/","thr + ee","Check all three lights.","检查这三盏灯。"],
+  ["four","四","/fɔː/","f + our","We have four machines.","我们有四台机器。"],
+  ["five","五","/faɪv/","fi + v + e","Wait five minutes.","等五分钟。"],
+  ["ten","十","/ten/","t + en","They wait ten minutes.","他们等十分钟。"],
+  ["first","第一；首先","/fɜːst/","f + ir + st","First, check the power.","首先检查电源。"],
+  ["last","最后的；上一个","/lɑːst/","l + ast","This is the last step.","这是最后一步。"],
+  ["i","我","/aɪ/","","I can help.","我可以帮忙。"],
+  ["you","你；你们","/juː/","y + ou","Can you help me?","你能帮我吗？"],
+  ["he","他","/hiː/","","He is here.","他在这里。"],
+  ["she","她","/ʃiː/","sh + e","She is there.","她在那里。"],
+  ["we","我们","/wiː/","","We need help.","我们需要帮助。"],
+  ["they","他们；她们；它们","/ðeɪ/","th + ey","They check the door.","他们检查门。"],
+  ["my","我的","/maɪ/","","This is my pen.","这是我的笔。"],
+  ["your","你的；你们的","/jɔː/","you + r","Is this your tool?","这是你的工具吗？"],
+  ["take","拿、取","/teɪk/","t + ake","Take the filter.","拿过滤器。"],
+  ["put","放","/pʊt/","p + ut","Put the filter here.","把过滤器放在这里。"],
+  ["get","得到、拿到","/ɡet/","g + et","Get the filter.","拿到过滤器。"],
+  ["turn","转、拧","/tɜːn/","tur + n","Turn the power on.","把电源打开。"],
+  ["move","移动","/muːv/","mo + ve","Move the sensor.","移动传感器。"],
+  ["push","推","/pʊʃ/","pu + sh","Push the door.","推门。"],
+  ["pull","拉","/pʊl/","pu + ll","Pull the door.","拉门。"],
+  ["hold","握住、拿着","/həʊld/","h + old","Hold it.","拿着它。"],
+  ["off","关着的；关闭","/ɒf/","","Turn the power off.","把电源关掉。"],
+  ["minute","分钟","/ˈmɪnɪt/","min + ute","Wait one minute.","等一分钟。"],
+  ["minutes","分钟（复数）","/ˈmɪnɪts/","minute + s","Wait ten minutes.","等十分钟。"]
+];

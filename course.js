@@ -16,10 +16,11 @@ const course = (() => {
   const contrasts = {
     connect:["adjust","install","replace"],adjust:["connect","remove","install"],
     remove:["replace","adjust","install"],replace:["remove","connect","install"],
-    install:["remove","replace","adjust"],the:["then","that"],then:["the","now"],
+    install:["remove","replace","adjust"],the:["then","ten"],then:["the","ten"],ten:["then","the"],
     ask:["say"],say:["ask"],filter:["sensor"],sensor:["filter"],open:["close","start"],
-    start:["open","stop"],off:["on"],on:["off"],right:["left"],this:["that"],here:["there"],
-    what:["where","who","how"],where:["what","who","how"],eat:["ear"]
+    start:["open","stop"],off:["on"],on:["off"],right:["left"],this:["that"],here:["there","where"],
+    there:["here","where"],she:["he"],he:["she"],we:["i"],i:["we"],push:["pull"],pull:["push"],
+    what:["where","who","how"],where:["there","here","what"],eat:["ear"]
   };
   const prompts = {
     connect:"con + nect，中间有两个 n。connect the power 表示接通电源。",
@@ -71,8 +72,10 @@ const course = (() => {
     const basics = [...core].map(([w,m]) => makeWord([w,m]));
     for (const [w,m] of seed) if (!core.has(w)) core.set(w,m);
     for (const [w,item] of dailyWords) if (!core.has(w)) core.set(w,item.meaning);
+    for (const [w,item] of dayFive.vocab) core.set(w,item.meaning);
     if (retain([...seed.map(makeWord),...dailyWords.values(),...basics])) persist();
-    prepare();
+    dayFive.ensureLists();
+    if (today()!==dayFive.date) prepare();
   }
   function accuracy(rows) {
     return rows.length ? rows.filter(row => row.result === "correct").length/rows.length : null;
@@ -83,6 +86,9 @@ const course = (() => {
   }
   function build() {
     const dateNow=today();
+    if (dateNow===dayFive.date) {
+      return {unit:0,review:[],fresh:dayFive.actions,spell:[],results:{},more:false,legacy:false,cycle:0,skip:false};
+    }
     const prior = Object.entries(book.days).filter(([date,plan]) => date < dateNow && Object.keys(plan.results).length)
       .sort(([a],[b]) => b.localeCompare(a));
     const recent = state.attempts.filter(row => row.mode === "recognition" && attemptDay(row) < day() && attemptDay(row) >= day()-7);
@@ -96,7 +102,7 @@ const course = (() => {
       ...state.lessons.filter(row => !row.pending).map(row => row.word),...Object.keys(state.cards)]);
     const assigned = new Set(Object.values(book.days).flatMap(p=>p.fresh));
     const personal = state.words.map(item => item.word).filter(w => !core.has(w) && (!catalog.has(w) || !assigned.has(w)) && !seen.has(w));
-    const candidates = [...catalog.keys()].filter(w => !seen.has(w) && !personal.includes(w));
+    const candidates = [...catalog.keys()].filter(w => !seen.has(w) && !personal.includes(w) && !core.has(w));
     // A completed older lesson earns the minimum. New material stays available by choice.
     const legacy = own(taskDays,today()) && Object.keys(loadDailyTaskFor(today()).results).length >= 5;
     const available = legacy ? sessionLimit : Math.max(0,sessionLimit-dailyRows("recognition","learn").length);
@@ -104,7 +110,8 @@ const course = (() => {
     const past = new Set(prior.slice(0,2).flatMap(([,plan]) => plan.review));
     const reviewed = new Set(prior.flatMap(([,plan]) => plan.review));
     const knownWords=new Set(state.words.map(item=>item.word));
-    const names = [...new Set([...core.keys(),...seen])].filter(w => !done.has(w) && knownWords.has(w));
+    const names = [...new Set([...core.keys(),...seen])].filter(w => !done.has(w) && knownWords.has(w) &&
+      (!dayFive.actions.includes(w) || dateNow>=dayFive.date || seen.has(w)));
     const weak=new Set(state.attempts.filter(row=>row.mode==="recognition" && attemptDay(row)>=day()-2 &&
       ["wrong","unsure"].includes(row.result)).map(row=>row.word));
     const priority = w => {
@@ -229,11 +236,15 @@ const course = (() => {
     $("courseOverview").hidden=legacy;
     $("courseDetails").hidden=legacy;
     const picker=$("taskPicker");
-    picker.replaceChildren(new Option("今天 · "+taskLabel(today()),"course"),
-      ...taskDates.map(d=>new Option("原任务 · "+taskLabel(d),d)));
+    $("tomorrowLesson").hidden=legacy || today()>=dayFive.date;
+    $("dayFiveStage").hidden=true;
+    const choices=taskDates.map(d=>new Option(d===dayFive.date ? "第 5 天 · "+taskLabel(d) : "原任务 · "+taskLabel(d),d));
+    if (today()!==dayFive.date) choices.unshift(new Option("今天 · "+taskLabel(today()),"course"));
+    picker.replaceChildren(...choices);
     picker.value=legacy ? taskDate : "course";
   }
   function open() {
+    if (today()===dayFive.date) return legacy(dayFive.date);
     enabled=true;
     show("task");
   }
@@ -294,7 +305,7 @@ const course = (() => {
       link("雅思官方样题（联网）","https://ielts.org/take-a-test/preparation-resources/sample-test-questions"),
       button("记录模考四项成绩",()=>{show("library");$("mockRecord").open=true;$("courseReport").scrollIntoView({block:"center"});},"soft"));
     const previous=details("之前的任务");
-    for (const date of taskDates) {
+    for (const date of taskDates.filter(date=>date<=today())) {
       const count=Object.keys(loadDailyTaskFor(date).results).length;
       previous.append(button(taskLabel(date)+" · 已做 "+count+" 题",()=>legacy(date)));
     }
@@ -421,8 +432,8 @@ const course = (() => {
       const label={correct:"答对了",near:"意思对、拼写待改进",wrong:"正确答案",unsure:"再看一遍",aided:"看过原文 · 本题跟练",model:"对照示例"};
       feedback.append(node("strong",label[stored.grade] || "参考"));
       if (item) {
-        feedback.append(node("span",name+" · "+item.meaning+"  "+item.ipa));
-        if (prompts[name]) feedback.append(node("span",prompts[name]));
+        feedback.append(node("span",wordLabel(name)+" · "+item.meaning+"  "+item.ipa));
+        if (dayFive.tips[name] || prompts[name]) feedback.append(node("span",dayFive.tips[name] || prompts[name]));
         if (item.chunks) feedback.append(node("span",spellingBreakdown(item)));
         if (item.example) feedback.append(node("span",item.example),node("span",item.translation));
         root.append(feedback,audio(name,"听单词"));
@@ -452,7 +463,7 @@ const course = (() => {
         actions.append(button("还不熟",()=>remember("unsure")),button("记住了",()=>remember("known"),"primary"));
         root.append(actions);
       } else if (mode==="spell" && stored.grade!=="correct") {
-        root.append(node("p","照着写一遍　"+(spellingBreakdown(item)||name),"meaning"));
+        root.append(node("p","照着写一遍　"+(spellingBreakdown(item)||wordLabel(name)),"meaning"));
         entry("照着拼写一遍",()=>complete(stored.grade,stored.answer),"确认",true);
       } else {
         const proceed=button(mode==="speak" ? "已开口跟练" : mode==="write" ? "我已核对" : "下一题",()=>complete(stored.grade,stored.answer),"primary");
@@ -467,7 +478,7 @@ const course = (() => {
       options(shuffle([row.translation,material[(i+1)%material.length].translation,material[(i+2)%material.length].translation]),row.translation);
     } else if (mode==="review" || mode==="new") {
       if (mode==="new") addList(plan);
-      const heading=node("h3",name,"word");
+      const heading=node("h3",wordLabel(name),"word");
       heading.lang="en";
       root.append(heading,audio(name,"听单词"),node("p","选择中文意思","hint"));
       options(questionChoices(item),item.meaning);

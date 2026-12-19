@@ -12,6 +12,24 @@ let lastHomeData = "";
 let homeRequestedAt = 0;
 let homeSequence = 0;
 
+function reportStatus() {
+  const today=day();
+  const hasWork=[state.attempts,state.listPractice,state.spellPractice].some(rows=>rows.some(r=>attemptDay(r)===today));
+  const active=homeReady && homeWindow && !homeWindow.closed;
+  $("dailySync").hidden=!hasWork;
+  $("dailySend").hidden=Boolean(active);
+  $("dailySyncNote").textContent=active ? (homeSent || lastHomeData!==JSON.stringify(state) ?
+    "正在同步到电脑…" : "今日学习记录已同步到电脑") : "同一 Wi-Fi 下，保留同步页即可自动更新";
+}
+$("dailySend").addEventListener("click",()=>{
+  show("library");
+  homeButton.scrollIntoView({block:"center"});
+  if(homeLinkField.value.trim()) homeButton.click();
+  else homeLinkField.focus();
+});
+reportStatus();
+setInterval(reportStatus,3000);
+
 try {
   homeLinkField.value = localStorage.getItem(homeOriginKey) || "";
 } catch {}
