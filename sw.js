@@ -1,10 +1,10 @@
 "use strict";
 const prefix = "word-studio-";
-const cacheName = prefix + "public-19";
+const cacheName = prefix + "public-23";
 const offlineAssets = ["./","./index.html","./app.css","./app.js","./study.js","./home-sync.js","./manifest.webmanifest","./icon-192.png","./icon-512.png","./icon-maskable.png"];
 offlineAssets.push("./spell.html","./open-spell.js","./task-2026-12-15.html","./task-2026-12-16.html","./open-task.js");
 offlineAssets.push("./reader.html","./reader.js");
-offlineAssets.push("./course.js","./course.css","./foundation.js","./topics.js","./practice.js","./dec19.js","./day-five.js","./course-audio.js?v=19");
+offlineAssets.push("./course.js","./course.css","./practice.js","./dec19.js","./day-five.js","./dec23.js","./course-audio.js?v=23");
 async function installWorkbook() {
   const cache = await caches.open(cacheName);
   // Each course recording now comes from the same versioned speech bundle.

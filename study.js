@@ -5,12 +5,6 @@ const difficultDays = [0,1,2,4,7,7,7];
 const sessionLimit = 12;
 const reviewLimit = 15;
 const defaultSpellGoal = 6;
-let newWordLimit = 8;
-try {
-  const limit = Number(localStorage.getItem("word-studio-new-word-limit"));
-  if (Number.isInteger(limit) && limit >= 5 && limit <= 15) newWordLimit = limit;
-} catch {}
-
 function errorTotal(word) {
   const count = state.attempts.filter(row => row.word === word && row.error).length;
   const historical = state.lessons.filter(row => row.word === word)
@@ -77,12 +71,7 @@ function queue() {
   return state.words.filter(({word}) => own(state.cards,word) && state.cards[word].due !== null && state.cards[word].due <= day()).sort(compareCards);
 }
 function newQueue() {
-  const reviews = dailyRows("recognition");
-  if (queue().length || (reviews.length && reviews.filter(row => row.result === "correct").length / reviews.length < .7)) return [];
-  const available = Math.min(sessionLimit-dailyRows("recognition","learn").length,newWordLimit-dailyRows("learn").length);
-  const fresh = new Set(course.prepare().fresh);
-  return available > 0 ? state.words.filter(item => fresh.has(item.word) && !learned(item.word) &&
-    !state.listPractice.some(row=>row.word===item.word)).slice(0,available) : [];
+  return todaysWords(dateLabel(day())).filter(w=>!learned(w));
 }
 function previousLevel(card) {
   return card?.scheme === 2 ? card.stage : card?.due === null ? 7 : (card?.stage ?? -1)+1;
@@ -94,6 +83,7 @@ function nextDate(word,level) {
   return level === 7 ? null : day()+Math.max(1,(isDifficult(word) ? difficultDays : recognitionDays)[level]);
 }
 function schedule(word,level) {
+  if (isDifficult(word)) level=Math.min(level,6);
   markStudied(word);
   state.cards[word] = {stage:level,due:nextDate(word,level),scheme:2};
 }
@@ -124,6 +114,7 @@ function completeStudy(root, modes = ["recognition","learn"]) {
 function weeklyRetention(start,end) {
   const first = new Map();
   for (const row of state.lessons) {
+    if (row.pending) continue;
     const date = Date.parse(row.date)/86400000;
     first.set(row.word,Math.min(first.get(row.word) ?? date,date));
   }
@@ -179,7 +170,7 @@ function listProgress(date,words,regular) {
     const previous = round.answers.get(row.word);
     if (!previous || Date.parse(previous.at) <= Date.parse(row.at)) round.answers.set(row.word,row);
     // A later addition to the day's list must not undo a completed pass.
-    if (row.finished) round.finished = true;
+    if (row.finished && regular) round.finished = true;
   }
   if (regular) {
     for (const row of state.attempts) {
@@ -187,7 +178,7 @@ function listProgress(date,words,regular) {
     }
   }
   for (const row of state.listPractice) {
-    if (row.date === date && Boolean(row.regular) === regular) record(row.round,row);
+    if (row.date === date && words.includes(row.word) && Boolean(row.regular) === regular) record(row.round,row);
   }
   let number = 1;
   let completed = 0;
@@ -207,44 +198,9 @@ function listProgress(date,words,regular) {
 }
 
 function learningPlan() {
-  const today = dateLabel(day());
-  const date = selectedList ?? today;
-  if (date && state.studyLists[date]) {
-    if (date===dayFive.date) {
-      const words=dayFive.actions;
-      return {date,words,regular:false,...listProgress(date,words,false)};
-    }
-    const plan=course.prepare();
-    const words = date===today && (course.poorToday() || plan.skip) ?
-      state.studyLists[date].filter(w=>!plan.fresh.includes(w) || learned(w)) : state.studyLists[date];
-    return {date,words,regular:false,...listProgress(date,words,false)};
-  }
-  const done = dailyRows("learn");
-  const words = [...new Set(done.map(row => row.word))];
-  const available = newQueue();
-  if (available.length || !words.length) {
-    return {date:today,regular:true,number:1,completed:0,next:available[0]?.word,
-      words:words.concat(available.map(item => item.word)),answers:new Map(done.map(row => [row.word,row]))};
-  }
-  return {date:today,words,regular:true,...listProgress(today,words,true)};
-}
-
-function renderLearnSource(plan) {
-  const source = $("learnSource");
-  const today = dateLabel(day());
-  const dates = Object.keys(state.studyLists).filter(date=>date<=today).sort().reverse();
-  source.hidden = !dates.length;
-  source.replaceChildren();
-  for (const date of dates) {
-    const label = date===dayFive.date ? "第 5 天 · 动作词" : date === today ? "今日词单" : date + " 词单";
-    const option = node("option",label + " · " + (date===dayFive.date ? dayFive.actions : state.studyLists[date]).length + " 词");
-    option.value = date;
-    source.append(option);
-  }
-  const regular = node("option","常规新词");
-  regular.value = "";
-  source.append(regular);
-  source.value = plan.regular ? "" : plan.date;
+  const date=dateLabel(day());
+  const words=todaysWords(date);
+  return {date,words,regular:false,...listProgress(date,words,false)};
 }
 
 function renderListCounts(plan) {
@@ -273,15 +229,14 @@ function renderListEnd(plan) {
 
 function renderLearn() {
   dayFive.ensureLists();
-  const current = course.prepare();
-  if (!dayFive.groups[dateLabel(day())]) course.addList(current);
+
   if (learnDay !== null && learnDay !== day()) {
     selectedList = replay = null;
   }
   learnDay = day();
-  if (!state.studyLists[selectedList ?? dateLabel(learnDay)]) replan();
+  if (ensureAssigned()) persist();
   const plan = learningPlan();
-  renderLearnSource(plan);
+  $("learnSource").hidden=true;
   renderListCounts(plan);
   const next = plan.next;
   const turn = [plan.date,plan.regular,plan.number,next].join("/");
@@ -300,19 +255,12 @@ function renderLearn() {
     "选好后进入下一词，明天开始认读复习。" : "选好后记录本次学习，保留原来的复习安排。";
   if (!next) {
     revealedWord = "";
-    if (plan.completed) {
-      renderListEnd(plan);
-    } else if (queue().length) {
-      $("learnEmpty").replaceChildren(node("p","先完成今天的认读，再决定是否学新词。"),button("开始认读",() => show("review"),"primary"));
-    } else {
-      completeStudy($("learnEmpty"));
-      const reviews = dailyRows("recognition");
-      if (reviews.length && reviews.filter(row => row.result === "correct").length/reviews.length < .7) {
-        $("learnEmpty").append(node("p","今天认读正确率低于 70%，新词留到下次。","hint"));
-      } else if (!state.words.some(item => !learned(item.word))) {
-        $("learnEmpty").append(node("p","词库里没有待学词了。","hint"),
-          button("添加待学词",() => { show("library"); $("wordPaste").focus(); },"soft"));
-      }
+    if (plan.words.length && plan.completed) renderListEnd(plan);
+    else {
+      const paused=plan.date<"2026-12-24";
+      $("learnEmpty").replaceChildren(node("h3",paused?"今天只复习":"今天没有指定新词"),
+        node("p",paused?"12 月 24 日恢复新词，每天最多 6 个。":"只学当天指定的词，不自动补词。","hint"),
+        button("查看任务",()=>show("task"),"primary"));
     }
     return;
   }
@@ -367,8 +315,7 @@ function finishLearning(result) {
     state.attempts.push({word,entered:result === "known" ? "记住了" : "还不熟",at,
       mode:"learn",error:null,studyDay:day(),result});
   } else {
-    if (plan.date===dayFive.date && !own(state.cards,word)) schedule(word,result==="known"?1:0);
-    else if (plan.date===dateLabel(day())) course.optIn(word,result);
+    if (!own(state.cards,word)) schedule(word,result==="known"?1:0);
     state.listPractice.push({date:plan.date,round:plan.number,word,at,result,
       ...(plan.regular ? {regular:true} : {}),
       ...(plan.answers.size+1 === plan.words.length ? {finished:true} : {})});
@@ -391,8 +338,8 @@ function choicesFor(item) {
   const confuses = new Set([...metadata.flatMap(row => row.confuses),...(course.contrasts[item.word] || [])]);
   const meanings = text => text.split(/[；;、／/]/).map(part => part.trim());
   const synonyms = new Set([item.meaning,...metadata.map(row => row.meaning)].flatMap(meanings));
-  const options = state.words.map(displayWord);
-  if (confuses.has("ear") && !options.some(word => word.word === "ear")) options.push({word:"ear",meaning:"耳朵"});
+  const options = state.words.filter(inWorkbook).map(displayWord);
+
   const alternatives = shuffle(options.filter(other => other.word !== item.word &&
     !meanings(other.meaning).some(part => synonyms.has(part))))
     .sort((a,b) => distractorScore(item,b,confuses)-distractorScore(item,a,confuses));
@@ -407,7 +354,7 @@ function renderRecognition() {
   $("reviewCount").textContent = "今日 " + dailyRows("recognition","learn").length + "/" + sessionLimit;
   if (!nextWord) {
     if (newQueue().length) {
-      root.append(node("h3","今天的认读已完成"),button("继续常规新词",() => {
+      root.append(node("h3","今天的认读已完成"),button("学习今日词单",() => {
         selectedList = "";
         show("learn");
       },"primary"));
@@ -465,6 +412,7 @@ const spellingLabels = {weak:"待加强",near:"差一点",known:"会写",mastere
 function reportedResult(row) {
   const text = row.spellingResult;
   if (text === "意思对、拼写待改进") return "near";
+  if (text === "纠正后答对") return "unsure";
   if (text === "不会" || /带.*提示|抄写|记法后/.test(text)) return "unsure";
   if (text === "错" || text.includes("默写错误")) {
     return row.variants.length && row.variants.every(value => oneSpellingEdit(value,row.word)) ? "near" : "wrong";
@@ -529,7 +477,7 @@ function spellingDue({last,mastered}) {
 
 function spellingEntries() {
   const histories = spellingHistories();
-  return state.words.map(item => {
+  return state.words.filter(inWorkbook).map(item => {
     const status = spellingStatus(histories.get(item.word));
     return {item,...status,due:spellingDue(status)};
   });
@@ -1009,7 +957,11 @@ for (const [name,item] of dayFive.vocab) {
   else dailyWords.set(name,item);
 }
 Object.assign(dailyTips,dayFive.tips);
+for (const [word,meaning,ipa,chunks,example,translation] of assignedVocabulary) {
+  dailyFallback.set(word,{word,meaning,ipa,chunks,example,translation});
+}
 const taskDays = {
+  [reviewDate]:filterLesson,
   [dayFive.date]:dayFive.lesson,
   [dailyDate]:{questions:dailyQuestions,passage:dailyPassage,reading:dailyReading},
   [nextTaskDate]:{questions:nextQuestions,passage:nextPassage,reading:nextReading,hint:"this = 这个"}
@@ -1052,6 +1004,7 @@ function sentenceResult(answer,index,sentences=sentencePractice) {
       continue;
     }
     if (actual.includes(word) && expected.includes(actual[i])) return "wrong";
+    if (["here","there","where","they","that","the","push","pull","take","put","hold","old","we","he","she"].includes(actual[i]) && ["here","there","where","they","that","the","push","pull","take","put","hold","old","we","he","she"].includes(word)) return "wrong";
     if (!oneSpellingEdit(actual[i],word)) return "wrong";
     near = true;
   }
@@ -1084,7 +1037,8 @@ function renderDailyTask() {
   const root = $("dailyCard");
   const task = loadDailyTask();
   const {questions,passage,reading,hint,sentences=sentencePractice,contrasts,meaningOptions} = taskDays[taskDate];
-  const fifth=taskDate===dayFive.date;
+  const reviewOnly=taskDate===reviewDate;
+  const fifth=taskDate===dayFive.date || reviewOnly;
   const extraCount = questions.length-5;
   const today = dateLabel(day());
   $("dailyTitle").textContent = today === taskDate ? "今日任务" : today<taskDate ? "明日任务" : "学习任务";
@@ -1095,6 +1049,10 @@ function renderDailyTask() {
   if (today < taskDate) {
     $("dailyCount").textContent = "保底 5 题 · 选做 "+extraCount+" 题";
     root.append(node("h3",taskLabel(taskDate)+"开始"),node("p","完成保底 5 题后，可以自行决定是否继续。"));
+    if (reviewOnly) {
+      root.append(node("p","今天不加新词。保底默写计入 10 个复习词，选做还有 7 个默写、8 个辨析、3 个句子和 2 道阅读题。","hint"));
+      return;
+    }
     if (fifth) {
       root.append(node("p","第 5 天 · 先默写 3 词，再认读 2 词。选做部分包含拼写、认读、辨析、8 个动作词、写句子和阅读。","hint"),
         button("返回今天的练习",()=>course.open(),"primary"));
@@ -1120,7 +1078,8 @@ function renderDailyTask() {
     return;
   }
   const [mode,word,partner] = questions[index];
-  if (fifth) message("dayFiveStage",dayFive.advice(index));
+  if (reviewOnly) message("dayFiveStage",index<5?"保底 · 做完 5 题，今天就算完成":index<12?"默写 · 保底 3 词已计入，本组再写 7 词":index<20?"辨析 · 看中文选英文":index<23?"写句子 · 注意动作和位置":"阅读 · 点单词查看意思");
+  else if (fifth) message("dayFiveStage",dayFive.advice(index));
   const introduction = mode === "pair" || mode === "intro";
   $("dailyCount").textContent = index < 5 ? "保底 "+(index+1)+" / 5" : "标准 "+(index-4)+" / "+extraCount;
   const lookup = name => displayWord(state.words.find(row => row.word === name));
@@ -1165,6 +1124,10 @@ function renderDailyTask() {
       if (answer) grade(answer);
     });
     root.append(form);
+  } else if (mode==="pick") {
+    const [prompt,...standard]=filterLesson.choices[word];
+    root.append(node("h3","“"+prompt+"” 是哪个？"));
+    options(index===3?["here","there"]:index===4?["push","pull","take","put"]:standard,word);
   } else if (partner) {
     root.append(node("h3",word+" / "+partner,"word"),node("p","按英文的顺序选出两组意思。","hint"));
     const [a,b] = targets.map(target => target.meaning);
@@ -1208,7 +1171,7 @@ function renderDailyTask() {
         const sameDay=dailyRows("recognition").some(row=>row.word===target.word);
         if (fifth && (result==="wrong" || !sameDay)) {
           const level=previousLevel(state.cards[target.word]);
-          if (result==="wrong") markStudied(target.word,true);
+          markStudied(target.word,result==="wrong");
           schedule(target.word,nextLevel(level,result));
         } else if (!own(state.cards,target.word)) schedule(target.word,1);
         state.attempts.push({word:target.word,entered:answer??"不确定",at:new Date().toISOString(),mode:"recognition",
@@ -1231,7 +1194,7 @@ function renderDailyTask() {
     if (!item) panel.append(node("span",correct));
     if (mode === "sentence" && result !== "correct") {
       if (task.pending.answer) panel.append(node("span","你写的是 "+task.pending.answer));
-      if (fifth || word === 2 || /then/i.test(task.pending.answer || "")) panel.append(node("span",dailyTips.the));
+      if (!reviewOnly && (fifth || word === 2 || /then/i.test(task.pending.answer || ""))) panel.append(node("span",dailyTips.the));
     }
     for (const target of targets) {
       panel.append(node("span",wordLabel(target.word)+" · "+target.meaning+(isDifficult(target.word)?" · 易错":""),introduction?"example-pair":""));
@@ -1253,7 +1216,7 @@ function renderDailyTask() {
       root.append(audio);
     }
     const next = button(index === 4 ? "完成保底" : "下一题",() => finish(result),"primary");
-    if (fifth && mode==="sentence" && result!=="correct" && !task.pending.practiced) {
+    if (fifth && mode==="sentence" && result==="wrong" && !task.pending.practiced) {
       const form=node("form","","spell-correction");
       const copy=spellingInput("dailyCopy","照着写一遍完整句子");
       const expected=normalize(correct).replace(/[.!?。！？，,]/g,"").split(/\s+/);
@@ -1291,6 +1254,9 @@ function renderDailyTask() {
           copy.reportValidity();
           return;
         }
+        // Correction is an exposure, never another scored spelling attempt.
+        task.copies ||= {};
+        task.copies[index]=[...(task.copies[index] || []),target.word];
         task.pending.practiced = position+1;
         saveDailyTask(task);
         feedback(result,correct);

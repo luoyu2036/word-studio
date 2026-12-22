@@ -174,9 +174,9 @@ function validate(payload) {
     (!item.last_studied_at || Number.isFinite(Date.parse(item.last_studied_at))) &&
     Number.isInteger(item.error_count) && item.error_count >= 0
   ).map(([word,item]) => [word,{last_studied_at:item.last_studied_at,error_count:item.error_count}]));
-  return {words:cleanWords,cards:cleanCards,attempts:cleanAttempts,lessons:cleanLessons,learning,accent,
+  return activeVocabulary({words:cleanWords,cards:cleanCards,attempts:cleanAttempts,lessons:cleanLessons,learning,accent,
     ...validateLists(payload.data,names),spellGoal:validateSpellGoal(payload.data.spellGoal),
-    spellPractice:validateSpellPractice(payload.data.spellPractice,names)};
+    spellPractice:validateSpellPractice(payload.data.spellPractice,names)});
 }
 function validateLessons(rows) {
   if (!Array.isArray(rows)) throw Error("学习记录格式有误。");
@@ -212,7 +212,7 @@ function validateLessons(rows) {
 
 function mergeImport(payload) {
   if (payload?.format !== lessonFormat && payload?.format !== storageKey) {
-    throw Error("请选择单词练习册的备份或学习记录 JSON。");
+    throw Error("请选择t的备份或学习记录 JSON。");
   }
   let incoming;
   let lessonOnly = false;
@@ -296,7 +296,14 @@ function mergeImport(payload) {
 
 try {
   const saved = localStorage.getItem(storageKey);
-  if (saved) state = validate({format:storageKey,data:JSON.parse(saved)});
+  if (saved) {
+    const original=JSON.parse(saved);
+    state=validate({format:storageKey,data:original});
+    if (original.words.length>state.words.length) {
+      if (!localStorage.getItem("t-before-cleanup-1223")) localStorage.setItem("t-before-cleanup-1223",saved);
+      persist();
+    }
+  }
   else persist();
 } catch {
   protectUnreadableProgress = true;
@@ -479,6 +486,13 @@ function displayWord(item) {
     .sort((a,b) => a.date.localeCompare(b.date));
   for (const {edits} of history) Object.assign(word,edits);
   if (word.example !== item.example) word.translation = "";
+  const lesson=assignedVocabulary.find(row=>row[0]===word.word);
+  if (lesson) {
+    word.ipa ||= lesson[2];
+    word.chunks ||= lesson[3];
+    word.example ||= lesson[4];
+    if (word.example===lesson[4]) word.translation ||= lesson[5];
+  }
   if (equipmentExamples.has(word.word)) {
     const [ipa,chunks,example,translation] = equipmentExamples.get(word.word);
     word.ipa ||= ipa;
@@ -527,10 +541,10 @@ function renderReading() {
     article.append(node("h3",taskLabel(date)+"短文"));
     if (hint) article.append(node("p",hint,"hint"));
     article.append(readingWithGlosses(passage));
-    if (date===dayFive.date) {
+    if (date===dayFive.date || date===reviewDate) {
       article.append(button("听短文",()=>speak(passage),"soft"),button("慢速",()=>speak(passage,true)));
     }
-    article.append(button("进入这天的任务",() => openTask(date),"soft"));
+    article.append(button("进入这天的任务",() => course.legacy(date),"soft"));
     root.append(article);
   }
   for (const [text,status] of passages) {
@@ -582,7 +596,7 @@ function renderLibrary() {
   course.report();
   renderFocusRows();
   renderSpellingLibrary();
-  $("libraryCount").textContent = state.words.length + " 个单词";
+  $("libraryCount").textContent = state.words.filter(inWorkbook).length + " 个单词";
   const errors = state.attempts.filter(item => item.error);
   const recognition = state.attempts.filter(item => item.mode === "recognition");
   const correct = recognition.filter(item => !item.error && item.result !== "unsure").length;
@@ -592,6 +606,7 @@ function renderLibrary() {
   history.replaceChildren();
   if (!state.lessons.length) history.append(node("p","暂无导入的学习记录。","hint"));
   for (const record of state.lessons.slice().reverse().sort((a,b)=>b.date.localeCompare(a.date))) {
+    if (record.pending && (!inWorkbook(record) || learned(record.word))) continue;
     const row = node("div","","error-entry");
     row.append(node("strong",wordLabel(record.word) + " · " + record.meaning + (record.difficult ? " · 难点" : "")),
       node("p",record.date + " · 认读 " + record.recognition + " · 拼写 " + record.spellingResult +
@@ -632,10 +647,10 @@ function download(name, text, type) {
   setTimeout(() => URL.revokeObjectURL(url),30000);
 }
 function teacherText() {
-  const lines = ["单词练习册 · 学习进度","词库 " + state.words.length + " 词",""];
+  const lines = ["t · 学习进度","词库 " + state.words.filter(inWorkbook).length + " 词",""];
   const counts = learningCounts();
   const writing = new Map(spellingEntries().map(entry => [entry.item.word,entry]));
-  for (const item of state.words) {
+  for (const item of state.words.filter(inWorkbook)) {
     const card = own(state.cards,item.word) ? state.cards[item.word] : null;
     const review = card ? card.due === null ? "已完成复习" : "复习日期 " + dateLabel(card.due) : "未加入复习";
     const entry = writing.get(item.word);
@@ -649,7 +664,7 @@ function teacherText() {
     lines.push([date,"已完成 " + progress.completed + " 遍",words.join("、")].join("\t"));
   }
   lines.push("","导入的学习记录");
-  for (const row of state.lessons) lines.push([row.date,row.word,row.meaning,row.recognition,row.spellingResult,
+  for (const row of state.lessons.filter(inWorkbook)) lines.push([row.date,row.word,row.meaning,row.recognition,row.spellingResult,
     row.variants.join("、"),row.note, row.difficult ? "难点" : ""].join("\t"));
   lines.push("","默写与复习记录");
   for (const attempt of state.attempts) {
@@ -713,10 +728,11 @@ setupSpellGoal();
 setupWritingView();
 taskDate = latestTask();
 $("taskPicker").addEventListener("change",event => event.target.value==="course" ? course.open() : course.legacy(event.target.value));
-$("tomorrowLesson").addEventListener("click",()=>course.legacy(dayFive.date));
+$("tomorrowLesson").addEventListener("click",()=>course.legacy(reviewDate));
 $("showPassages")?.addEventListener("click",() => selectReading(false));
 $("showBook")?.addEventListener("click",() => selectReading(true));
 ensureDailyWords();
+if (ensureAssigned()) persist();
 course.init();
 $("accent").value = state.accent;
 $("accent").addEventListener("change",() => {
@@ -736,16 +752,6 @@ $("learnSource").addEventListener("change",event => {
   revealedWord = "";
   renderLearn();
 });
-$("newWordLimit").value = newWordLimit;
-$("newWordLimit").addEventListener("change",() => {
-  const limit = Number($("newWordLimit").value);
-  if (!Number.isInteger(limit) || limit < 5 || limit > 15) {
-    $("newWordLimit").value = newWordLimit;
-    return;
-  }
-  newWordLimit = limit;
-  try { localStorage.setItem("word-studio-new-word-limit",String(limit)); } catch {}
-});
 $("addWords").addEventListener("click",() => {
   try {
     const items = parsePaste($("wordPaste").value);
@@ -755,6 +761,7 @@ $("addWords").addEventListener("click",() => {
       known.add(item.word);
       return true;
     });
+    keepAdditions(additions);
     state.words.push(...additions);
     persist();
     $("wordPaste").value = "";
@@ -764,7 +771,7 @@ $("addWords").addEventListener("click",() => {
     message("pasteStatus",error.message);
   }
 });
-$("exportJson").addEventListener("click",() => download("单词练习册备份.json",JSON.stringify({format:storageKey,data:state,course:course.backup},null,2),"application/json"));
+$("exportJson").addEventListener("click",() => download("t备份.json",JSON.stringify({format:storageKey,data:state,course:course.backup},null,2),"application/json"));
 $("exportText").addEventListener("click",() => download("单词学习进度.txt",teacherText(),"text/plain;charset=utf-8"));
 $("importJson").addEventListener("click",() => $("importFile").click());
 $("importFile").addEventListener("change",async event => {
@@ -791,6 +798,7 @@ document.addEventListener("visibilitychange",() => {
   if (workbookDay!==day()) {
     workbookDay=day();
     dayFive.ensureLists();
+    if (ensureAssigned()) persist();
     if (page==="task" && !$("dailyAnswer")?.value && !$("dailyCopy")?.value) course.open();
   }
   refreshBadge();

@@ -11,7 +11,7 @@ const course = (() => {
     help:"帮助",read:"读",change:"改变；更换",on:"开着；有电",close:"关上",filter:"过滤器",
     sensor:"传感器",door:"门",power:"电源；动力",again:"再；重新",broken:"坏了",light:"灯；光",
     ask:"问",look:"看",say:"说",go:"去",sleep:"睡觉",come:"来",give:"给",find:"找到",keep:"保持",
-    reset:"重新设置；复位",hot:"热的",clean:"清洁"
+    reset:"重新设置；复位",hot:"热的"
   }));
   const contrasts = {
     connect:["adjust","install","replace"],adjust:["connect","remove","install"],
@@ -63,7 +63,7 @@ const course = (() => {
     return added;
   }
   function init() {
-    material.push(...[...foundationWords,...topicWords].map(makeWord));
+    material.push(...seed.map(makeWord),...dailyWords.values(),...assignedVocabulary.map(makeWord));
     for (const item of material) catalog.set(item.word,item);
     try {
       const stored = localStorage.getItem(key);
@@ -75,7 +75,7 @@ const course = (() => {
     for (const [w,item] of dayFive.vocab) core.set(w,item.meaning);
     if (retain([...seed.map(makeWord),...dailyWords.values(),...basics])) persist();
     dayFive.ensureLists();
-    if (today()!==dayFive.date) prepare();
+    if (today()!==dayFive.date && today()!==reviewDate) prepare();
   }
   function accuracy(rows) {
     return rows.length ? rows.filter(row => row.result === "correct").length/rows.length : null;
@@ -86,32 +86,20 @@ const course = (() => {
   }
   function build() {
     const dateNow=today();
-    if (dateNow===dayFive.date) {
-      return {unit:0,review:[],fresh:dayFive.actions,spell:[],results:{},more:false,legacy:false,cycle:0,skip:false};
-    }
     const prior = Object.entries(book.days).filter(([date,plan]) => date < dateNow && Object.keys(plan.results).length)
       .sort(([a],[b]) => b.localeCompare(a));
-    const recent = state.attempts.filter(row => row.mode === "recognition" && attemptDay(row) < day() && attemptDay(row) >= day()-7);
-    const score = accuracy(recent);
-    const backlog=Object.entries(state.cards).filter(([word,card])=>catalog.has(word) && card.due!=null && card.due<=day()).length;
-    const pace = recent.length >= 4 && score < .7 ? 3 : recent.length >= 12 && score >= .9 ? 8 : 6;
-    const goal = backlog>12 ? 1 : backlog>6 ? 2 : pace;
-    const cap = Math.min(goal,newWordLimit);
     const done = new Set(dailyRows("recognition","learn").map(row => row.word));
     const seen = new Set([...state.listPractice.map(row => row.word),...state.attempts.map(row => row.word),
       ...state.lessons.filter(row => !row.pending).map(row => row.word),...Object.keys(state.cards)]);
-    const assigned = new Set(Object.values(book.days).flatMap(p=>p.fresh));
-    const personal = state.words.map(item => item.word).filter(w => !core.has(w) && (!catalog.has(w) || !assigned.has(w)) && !seen.has(w));
-    const candidates = [...catalog.keys()].filter(w => !seen.has(w) && !personal.includes(w) && !core.has(w));
     // A completed older lesson earns the minimum. New material stays available by choice.
     const legacy = own(taskDays,today()) && Object.keys(loadDailyTaskFor(today()).results).length >= 5;
     const available = legacy ? sessionLimit : Math.max(0,sessionLimit-dailyRows("recognition","learn").length);
-    const fresh = [...personal.slice(0,2),...candidates,...personal.slice(2)].slice(0,cap);
+    const fresh = todaysWords(dateNow);
     const past = new Set(prior.slice(0,2).flatMap(([,plan]) => plan.review));
     const reviewed = new Set(prior.flatMap(([,plan]) => plan.review));
     const knownWords=new Set(state.words.map(item=>item.word));
     const names = [...new Set([...core.keys(),...seen])].filter(w => !done.has(w) && knownWords.has(w) &&
-      (!dayFive.actions.includes(w) || dateNow>=dayFive.date || seen.has(w)));
+      (seen.has(w) || suppliedWords.has(w)) && !fresh.includes(w) && (!assignedVocabulary.some(row=>row[0]===w) || seen.has(w) || assignedLists["2026-12-21"].includes(w)));
     const weak=new Set(state.attempts.filter(row=>row.mode==="recognition" && attemptDay(row)>=day()-2 &&
       ["wrong","unsure"].includes(row.result)).map(row=>row.word));
     const priority = w => {
@@ -146,7 +134,16 @@ const course = (() => {
       save();
     }
     const plan = book.days[date];
-    if (retain(plan.fresh.map(w=>catalog.get(w)))) persist();
+    if (ensureAssigned()) persist();
+    // Keep saved results in the journal even if an old automatic plan is retired.
+    const fresh=todaysWords(date);
+    if (plan.fresh.join()!==fresh.join()) {
+      plan.fresh=fresh;
+      plan.skip=false;
+      save();
+    }
+    plan.review=plan.review.filter(w=>state.words.some(row=>row.word===w && inWorkbook(row)) && !fresh.includes(w));
+    plan.spell=plan.spell.filter(w=>state.words.some(row=>row.word===w && inWorkbook(row)) && !fresh.includes(w));
     return plan;
   }
   function addList(plan) {
@@ -170,12 +167,13 @@ const course = (() => {
       additions.push(catalog.get(word) || makeWord([word,row.definition.trim()]));
     }
     if (additions.length) {
+      keepAdditions(additions);
       retain(additions);
       if (!persist()) return;
       renderLibrary();
     }
     $("readerImportStatus").textContent=additions.length ?
-      "已加 "+additions.length+" 个词，下次排课时选用。" : "暂无可添加的生词。可在「阅读 → 英文伴读」里收藏带释义的新词。";
+      "已加 "+additions.length+" 个词，仅保存在词库。" : "暂无可添加的生词。可在「阅读 → 英文伴读」里收藏带释义的新词。";
   }
   function optIn(word,result) {
     const plan = prepare();
@@ -191,7 +189,7 @@ const course = (() => {
     const add = (mode,name="") => result.push({mode,name,id:name ? mode+"-"+name : mode});
     for (const w of plan.review.slice(0,4)) add("review",w);
     for (let n=plan.review.length;n<4;n++) {
-      const item=material[((plan.cycle*practiceSets.length+plan.unit)*4+n)%material.length];
+      const item=material[((plan.cycle*practiceSets.length+plan.unit)*4+n)%seed.length];
       add("context",item.word);
     }
     add("listen");
@@ -236,15 +234,15 @@ const course = (() => {
     $("courseOverview").hidden=legacy;
     $("courseDetails").hidden=legacy;
     const picker=$("taskPicker");
-    $("tomorrowLesson").hidden=legacy || today()>=dayFive.date;
+    $("tomorrowLesson").hidden=legacy || today()>=reviewDate;
     $("dayFiveStage").hidden=true;
-    const choices=taskDates.map(d=>new Option(d===dayFive.date ? "第 5 天 · "+taskLabel(d) : "原任务 · "+taskLabel(d),d));
-    if (today()!==dayFive.date) choices.unshift(new Option("今天 · "+taskLabel(today()),"course"));
+    const choices=taskDates.map(d=>new Option(d===reviewDate ? taskLabel(d)+" · 复习" : taskLabel(d),d));
+    if (today()!==dayFive.date && today()!==reviewDate) choices.unshift(new Option("今天 · "+taskLabel(today()),"course"));
     picker.replaceChildren(...choices);
     picker.value=legacy ? taskDate : "course";
   }
   function open() {
-    if (today()===dayFive.date) return legacy(dayFive.date);
+    if (today()===reviewDate || today()===dayFive.date) return legacy(today());
     enabled=true;
     show("task");
   }
@@ -279,7 +277,7 @@ const course = (() => {
       info.append(node("p",words.join("  ·  "),"plan-words"),launch);
     }
     else info.append(node("p",plan.skip || poorToday() ? "认读低于 70%，先巩固旧词。" :
-      "今天以复习和运用为主。可在进度页添加书里的生词。","plan-words"));
+      "今天只复习，不自动加新词。","plan-words"));
     overview.replaceChildren(info);
     const guide=details("今天怎么练 · "+unit.title);
     const ops=[
@@ -296,8 +294,8 @@ const course = (() => {
     });
     guide.append(node("p",stage()[3],"hint"),button("读英文书或 TXT",()=>{show("reading");selectReading(true);},"soft"));
     const track=details("2028 学习安排与每月自测");
-    track.append(node("p","词汇每天从 6 个新词起步，按近 7 天认读结果和到期复习量调至 1 至 8 个。当日认读不足 70% 暂停新词。"),
-      node("p","现有 "+material.length+" 个扩展词和 "+practiceSets.length+" 组短练习。练完后轮换复练。每周从英文书或设备资料补词，在「进度」里加入伴读生词。"));
+    track.append(node("p","12 月 24 日起每天最多 6 个，只学当天指定的词。"),
+      node("p","没有指定词单的日子只做复习和听说读写。"));
     for (const [month,name,values,goal] of stages) {
       track.append(node("h3",month+" 起 · "+name+" · "+values.reduce((a,b)=>a+b,0)+" 分钟"),node("p",goal));
     }
@@ -318,7 +316,7 @@ const course = (() => {
   }
   function questionChoices(item) {
     const list=choicesFor(item);
-    const targets=(contrasts[item.word]||[]).map(w=>w==="ear" ? "耳朵" : lookup(w).meaning);
+    const targets=(contrasts[item.word]||[]).filter(w=>state.words.some(row=>row.word===w && inWorkbook(row))).map(w=>lookup(w).meaning);
     return shuffle([...new Set([item.meaning,...targets,...list])].slice(0,4));
   }
   function lesson(plan) {
@@ -326,7 +324,7 @@ const course = (() => {
     if (!plan.cycle) return base;
     // Revisit the longer passage with fresh listening, speaking and writing prompts.
     const word=[...plan.fresh,...plan.review].find(w=>catalog.has(w));
-    const pos=word ? material.findIndex(x=>x.word===word) : (plan.cycle*practiceSets.length+plan.unit)%material.length;
+    const pos=word ? material.findIndex(x=>x.word===word) : (plan.cycle*practiceSets.length+plan.unit)%seed.length;
     const target=material[pos];
     const other=n=>material[(pos+n)%material.length].translation;
     return {...base,title:base.title+" · 复练",listen:target.example,lq:"听到的句子是什么意思？",
@@ -529,8 +527,8 @@ const course = (() => {
   function report() {
     const host=$("courseReport");
     const dates=Object.keys(book.days).filter(date=>Object.values(book.days[date].results).some(row=>row.done)).sort();
-    const n=material.filter(row=>learned(row.word) || state.listPractice.some(r=>r.word===row.word)).length;
-    host.replaceChildren(node("h3","雅思 6.0 · 2028"),node("p","计划实际练习 "+dates.length+" 天 · 扩展词已学 "+n+" / "+material.length));
+    const n=state.words.filter(row=>learned(row.word) || state.listPractice.some(r=>r.word===row.word)).length;
+    host.replaceChildren(node("h3","雅思 6.0 · 2028"),node("p","计划实际练习 "+dates.length+" 天 · 已学 "+n+" 词"));
     const recent=details("最近 7 天的练习");
     for (const date of dates.slice().reverse().filter(date=>indexOfDay(date)>=day()-6)) {
       const p=book.days[date];
@@ -586,7 +584,7 @@ const course = (() => {
       if (typeof p.draft==="string") saved.draft=p.draft.slice(0,3000);
       const ids=new Set(tasks({...saved,skip:false}).map(t=>t.id));
       for (const [id,r] of Object.entries(p.results)) {
-        if (!ids.has(id) || !r || typeof r.grade!=="string" || typeof r.done!=="boolean") invalid();
+        if ((!ids.has(id) && !/^(?:new|context|review|spell)-[a-z]+$/.test(id)) || !r || typeof r.grade!=="string" || typeof r.done!=="boolean") invalid();
         saved.results[id]={grade:r.grade,done:r.done,answer:typeof r.answer==="string"?r.answer.slice(0,3000):""};
       }
       output.days[date]=saved;

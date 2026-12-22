@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "单词练习册",
-  "short_name": "单词练习册",
+  "name": "t",
+  "short_name": "t",
   "lang": "zh-CN",
   "start_url": "./spell.html",
   "scope": "./",
