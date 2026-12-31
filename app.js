@@ -2,32 +2,19 @@
 
 const $ = id => document.getElementById(id);
 const storageKey = "word-studio-v1";
+const localKey = "t-progress-20261231";
 
 const lessonFormat = "word-studio-lesson-v1";
-const seed = [
-  ["use", "使用", "/juːz/", "u·se", "I use a tool.", "我用一个工具。"],
-  ["open", "打开", "/ˈəʊpən/", "o·pen", "Open the door.", "打开门。"],
-  ["stop", "停止", "/stɒp/", "st·op", "Stop the machine.", "停下机器。"],
-  ["check", "检查", "/tʃek/", "ch·e·ck", "Check the power.", "检查电源。"],
-  ["help", "帮助", "/help/", "he·lp", "Can you help me?", "你能帮我吗？"],
-  ["need", "需要", "/niːd/", "n·ee·d", "I need help.", "我需要帮助。"],
-  ["work", "工作；运转", "/wɜːk/", "w·or·k", "The machine does not work.", "机器不运转了。"],
-  ["start", "开始；启动", "/stɑːt/", "st·art", "Start the machine.", "启动机器。"],
-  ["make", "制作", "/meɪk/", "m·a·ke", "Make a plan.", "做个计划。"],
-  ["change", "改变；更换", "/tʃeɪndʒ/", "ch·a·nge", "Change the part.", "更换零件。"],
-  ["try", "尝试", "/traɪ/", "t·ry", "Try again.", "再试一次。"],
-  ["fix", "修理", "/fɪks/", "f·ix", "Fix the problem.", "解决问题。"],
-  ["machine", "机器", "/məˈʃiːn/", "ma·chine", "Change the machine to work faster.", "更换机器，让它运转更快。"]
-];
+const seed = assignedVocabulary;
 const spelling = /^[a-z]+(?:['-][a-z]+)*$/;
 const errorLabels = ["漏字母", "顺序换了", "拼成别的词", "其他拼写错误"];
 const makeWord = ([word, meaning, ipa = "", chunks = "", example = "", translation = ""]) => ({word, meaning, ipa, chunks, example, translation});
-const focusWords = new Set(["help","change","start","try",...dayFive.focus]);
+const focusWords = workbook.focus;
 const wordLabel = word => word==="i" ? "I" : word;
 const initial = () => ({
   words:seed.map(makeWord),
-  cards:{},
-  attempts:[], lessons:[], learning:{}, accent:"en-US", studyLists:{}, listPractice:[], spellGoal:null, spellPractice:[]
+  cards:Object.fromEntries(assignedNames.map(w=>[w,{stage:0,scheme:2,due:Date.parse(reviewDate)/86400000}])),
+  attempts:[], lessons:[], learning:{}, accent:"en-US", studyLists:{[reviewDate]:[...assignedNames]}, listPractice:[], spellGoal:null, spellPractice:[]
 });
 const normalize = text => text.trim().normalize("NFKC").toLowerCase().replace(/’/g, "'");
 let state = initial();
@@ -64,7 +51,7 @@ function persist() {
     return false;
   }
   try {
-    localStorage.setItem(storageKey, JSON.stringify(state));
+    localStorage.setItem(localKey, JSON.stringify(state));
     $("storage").hidden = true;
     return true;
   } catch {
@@ -295,16 +282,10 @@ function mergeImport(payload) {
 }
 
 try {
-  const saved = localStorage.getItem(storageKey);
-  if (saved) {
-    const original=JSON.parse(saved);
-    state=validate({format:storageKey,data:original});
-    if (original.words.length>state.words.length) {
-      if (!localStorage.getItem("t-before-cleanup-1223")) localStorage.setItem("t-before-cleanup-1223",saved);
-      persist();
-    }
-  }
-  else persist();
+  const saved = localStorage.getItem(localKey);
+  const previous = saved || localStorage.getItem(storageKey);
+  if (previous) state=validate({format:storageKey,data:JSON.parse(previous)});
+  if (!saved) persist();
 } catch {
   protectUnreadableProgress = true;
   $("storage").hidden = false;
@@ -436,83 +417,13 @@ function show(tab) {
   if (tab === "reading") renderReading();
   if (tab === "task") renderDailyTask();
 }
-const equipmentExamples = new Map([
-  ["adjust",["/əˈdʒʌst/","ad·just","Adjust the sensor.","调整传感器。"]],
-  ["again",["/əˈɡen/","a·gain","Start again.","重新开始。"]],
-  ["ask",["/ɑːsk/","a·sk","Ask for help.","请求帮助。"]],
-  ["broken",["/ˈbrəʊkən/","bro·ken","The door is broken.","门坏了。"]],
-  ["close",["/kləʊz/","clos·e","Close the door.","关上门。"]],
-  ["come",["/kʌm/","co·me","Come and look.","过来看看。"]],
-  ["drink",["/drɪŋk/","dr·ink","Drink some water.","喝点水。"]],
-  ["eat",["/iːt/","e·at","I eat at home.","我在家吃饭。"]],
-  ["find",["/faɪnd/","f·ind","Find the problem.","找到问题。"]],
-  ["give",["/ɡɪv/","gi·ve","Give me the tool.","把工具给我。"]],
-  ["go",["/ɡəʊ/","g·o","Go to the door.","走到门口去。"]],
-  ["keep",["/kiːp/","k·ee·p","Keep the sensor clean.","保持传感器清洁。"]],
-  ["light",["/laɪt/","l·ight","Check the light.","检查指示灯。"]],
-  ["look",["/lʊk/","l·oo·k","Look at the light.","看一看指示灯。"]],
-  ["on",["/ɒn/","o·n","The power is on.","电源已接通。"]],
-  ["power",["/ˈpaʊə/","pow·er","Check the power.","检查电源。"]],
-  ["read",["/riːd/","r·ea·d","Read the instructions.","阅读说明书。"]],
-  ["remove",["/rɪˈmuːv/","re·move","Remove the filter.","取下过滤器。"]],
-  ["reset",["/ˌriːˈset/","re·set","Reset the machine.","将机器复位。"]],
-  ["say",["/seɪ/","s·ay","Say it again.","再说一遍。"]],
-  ["sleep",["/sliːp/","sl·ee·p","I need to sleep.","我需要睡觉。"]],
-  ["wait",["/weɪt/","wa·it","Wait for the light.","等指示灯亮。"]],
-  ["connect",["/kəˈnekt/","con·nect","Connect the power.","接通电源。"]],
-  ["install",["/ɪnˈstɔːl/","in·stall","Install the sensor.","安装传感器。"]],
-  ["replace",["/rɪˈpleɪs/","re·place","Replace the sensor.","更换传感器。"]],
-  ["machine",["/məˈʃiːn/","ma·chin·e","Stop the machine.","停下机器。"]],
-  ["door",["/dɔː/","do·or","Open the door.","打开门。"]],
-  ["check",["/tʃek/","ch·eck","Check the sensor.","检查传感器。"]],
-  ["sensor",["/ˈsensə/","sens·or","The sensor is broken.","传感器坏了。"]],
-  ["hot",["/hɒt/","h·ot","The machine is hot.","机器很烫。"]],
-  ["clean",["/kliːn/","cl·ean","Clean the sensor.","清洁传感器。"]],
-  ["filter",["/ˈfɪltə/","fil·ter","Replace the filter.","更换过滤器。"]],
-  ["then",["/ðen/","th·en","Then start the machine.","然后启动机器。"]]
-]);
 const audioClips = new Map();
-for (const [word,,,,example] of seed) {
-  audioClips.set(word,{file:word,slowFile:true});
-  audioClips.set(example,{file:word+"-example",slowFile:true});
-}
-for (const [word,[,,example]] of equipmentExamples) {
-  if (!audioClips.has(word)) audioClips.set(word,{file:word});
-  audioClips.set(example,{file:word+"-context"});
-}
 function displayWord(item) {
   const word = {...item};
   const history = state.lessons.filter(row => row.word === item.word && row.edits)
     .sort((a,b) => a.date.localeCompare(b.date));
   for (const {edits} of history) Object.assign(word,edits);
   if (word.example !== item.example) word.translation = "";
-  const lesson=assignedVocabulary.find(row=>row[0]===word.word);
-  if (lesson) {
-    word.ipa ||= lesson[2];
-    word.chunks ||= lesson[3];
-    word.example ||= lesson[4];
-    if (word.example===lesson[4]) word.translation ||= lesson[5];
-  }
-  if (equipmentExamples.has(word.word)) {
-    const [ipa,chunks,example,translation] = equipmentExamples.get(word.word);
-    word.ipa ||= ipa;
-    word.chunks ||= chunks;
-    word.example ||= example;
-    if (word.example === example) word.translation ||= translation;
-  }
-  if (dailyWords.has(word.word)) {
-    const extra = dailyWords.get(word.word);
-    word.ipa ||= extra.ipa;
-    word.chunks ||= extra.chunks;
-    word.example ||= extra.example;
-    if (word.example === extra.example) word.translation ||= extra.translation;
-  }
-  if (["in","it","or"].includes(word.word)) word.chunks = "";
-  if (word.word === "start") word.chunks = "star + t";
-  if (dayFive.actions.includes(word.word) && !history.some(row=>row.date>dayFive.date)) {
-    Object.assign(word,dayFive.vocab.get(word.word));
-  }
-  if (dayFive.chunks[word.word]) word.chunks=dayFive.chunks[word.word];
   return word;
 }
 function spellingBreakdown(item) {
@@ -541,7 +452,7 @@ function renderReading() {
     article.append(node("h3",taskLabel(date)+"短文"));
     if (hint) article.append(node("p",hint,"hint"));
     article.append(readingWithGlosses(passage));
-    if (date===dayFive.date || date===reviewDate) {
+    if (date===reviewDate) {
       article.append(button("听短文",()=>speak(passage),"soft"),button("慢速",()=>speak(passage,true)));
     }
     article.append(button("进入这天的任务",() => course.legacy(date),"soft"));
@@ -579,8 +490,7 @@ function readingWithGlosses(text) {
         link.setAttribute("aria-pressed","true");
         const word = displayWord(item);
         definition.append(node("strong",wordLabel(word.word)+" · "+word.meaning));
-        if (dayFive.tips[word.word]) definition.append(node("p",dayFive.tips[word.word],"hint"));
-        if (word.word === "right") definition.append(node("p",dailyTips.right,"hint"));
+        if (workbook.tips[word.word]) definition.append(node("p",workbook.tips[word.word],"hint"));
         if (word.chunks) definition.append(node("p",spellingBreakdown(word),"hint"));
         const audio = node("div","","actions");
         audio.append(button("听单词",() => speak(word.word),"soft"),button("慢速",() => speak(word.word,true)));
@@ -731,8 +641,6 @@ $("taskPicker").addEventListener("change",event => event.target.value==="course"
 $("tomorrowLesson").addEventListener("click",()=>course.legacy(reviewDate));
 $("showPassages")?.addEventListener("click",() => selectReading(false));
 $("showBook")?.addEventListener("click",() => selectReading(true));
-ensureDailyWords();
-if (ensureAssigned()) persist();
 course.init();
 $("accent").value = state.accent;
 $("accent").addEventListener("change",() => {
@@ -761,7 +669,6 @@ $("addWords").addEventListener("click",() => {
       known.add(item.word);
       return true;
     });
-    keepAdditions(additions);
     state.words.push(...additions);
     persist();
     $("wordPaste").value = "";
@@ -781,7 +688,7 @@ $("importFile").addEventListener("change",async event => {
   try {
     const text = new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer());
     const incoming = JSON.parse(text);
-    const courseData = incoming.course ? course.validateBook(incoming.course) : null;
+    const courseData = incoming.course && isCurrentBook(incoming.data || {}) ? course.validateBook(incoming.course) : null;
     const result = mergeImport(incoming);
     course.merge(courseData);
     const saved = persist();
@@ -797,8 +704,6 @@ document.addEventListener("visibilitychange",() => {
   if (document.hidden) return;
   if (workbookDay!==day()) {
     workbookDay=day();
-    dayFive.ensureLists();
-    if (ensureAssigned()) persist();
     if (page==="task" && !$("dailyAnswer")?.value && !$("dailyCopy")?.value) course.open();
   }
   refreshBadge();
@@ -823,12 +728,14 @@ if ("serviceWorker" in navigator && isSecureContext) {
 function openWorkbookPage() {
   const date = location.hash.slice(6);
   const unified = location.pathname.endsWith("/spell.html");
-  if (location.hash.startsWith("#task-") && own(taskDays,date)) course.legacy(date);
+  if (location.hash==="#learn") {if(dateLabel(day())===reviewDate) course.pick(true); show("learn");}
+  else if (location.hash.startsWith("#task-") && own(taskDays,date)) course.legacy(date);
   else if (location.hash === "#spell") show("spell");
   else if (location.hash === "#reader" && $("bookReader")) {
     show("reading");
     selectReading(true);
-  } else if (unified) course.open();
+  } else if (unified && dateLabel(day())===reviewDate) {course.pick(true);show("learn");}
+  else if (unified) course.open();
   else show(unified ? "spell" : "review");
   // Preserve the local sync service's pairing fragment on its own origin.
   if (unified && location.hash) history.replaceState(null,"",location.pathname);

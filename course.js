@@ -2,35 +2,12 @@
 
 // This course contains lesson content only. Attempts and plans live in the learner's browser.
 const course = (() => {
-  const key = "word-studio-course-v1";
+  const key = "word-studio-course-1231";
   const material = [];
   const catalog = new Map();
-  const core = new Map(Object.entries({
-    connect:"连接",remove:"移除",then:"然后",right:"正确的／右边的",install:"安装",replace:"更换",
-    adjust:"调整",the:"这个",start:"开始；启动",open:"打开",eat:"吃",drink:"喝",wait:"等待",
-    help:"帮助",read:"读",change:"改变；更换",on:"开着；有电",close:"关上",filter:"过滤器",
-    sensor:"传感器",door:"门",power:"电源；动力",again:"再；重新",broken:"坏了",light:"灯；光",
-    ask:"问",look:"看",say:"说",go:"去",sleep:"睡觉",come:"来",give:"给",find:"找到",keep:"保持",
-    reset:"重新设置；复位",hot:"热的"
-  }));
-  const contrasts = {
-    connect:["adjust","install","replace"],adjust:["connect","remove","install"],
-    remove:["replace","adjust","install"],replace:["remove","connect","install"],
-    install:["remove","replace","adjust"],the:["then","ten"],then:["the","ten"],ten:["then","the"],
-    ask:["say"],say:["ask"],filter:["sensor"],sensor:["filter"],open:["close","start"],
-    start:["open","stop"],off:["on"],on:["off"],right:["left"],this:["that"],here:["there","where"],
-    there:["here","where"],she:["he"],he:["she"],we:["i"],i:["we"],push:["pull"],pull:["push"],
-    what:["where","who","how"],where:["there","here","what"],eat:["ear"]
-  };
-  const prompts = {
-    connect:"con + nect，中间有两个 n。connect the power 表示接通电源。",
-    remove:"remove 是移走，replace 是更换，adjust 是调整。",install:"in + stall，结尾有两个 l。",
-    adjust:"adjust the sensor 是调整传感器，connect 是连接。",the:"the 用来特指，then 表示然后。",
-    then:"the + n，Then start the machine. 然后启动机器。",start:"启动机器用 start，打开门用 open。The machine starts. 别漏掉 s。",
-    open:"open the door 是打开门，start the machine 是启动机器。",on:"The power is on. 电源开着，有电。",
-    filter:"filter 是过滤器，sensor 是传感器。",wait:"wa + it，先 a 后 i。",eat:"ea + t，和 read 都有 ea。",
-    drink:"dr + ink，开头写 d 和 r。",read:"r + ea + d，中间先 e 后 a。",right:"right place 是正确的位置，turn right 是向右转。"
-  };
+  const core = new Map(assignedVocabulary.map(([word,meaning])=>[word,meaning]));
+  const contrasts = {still:["yet","already"],yet:["still","already"],already:["still","yet"],wait:["until"],until:["wait"]};
+  const prompts = dailyTips;
   const stages = [
     ["2026-12","读懂短句",[10,8,8,5,4],"每天读一小段设备说明或传记，听懂动作顺序，开口复述，写一句完整的话。"],
     ["2027-04","连句成段",[10,10,12,8,10],"尝试不看译文读一页书，听完说出两个信息，用 because 解释理由，写 3 至 5 句。"],
@@ -63,19 +40,13 @@ const course = (() => {
     return added;
   }
   function init() {
-    material.push(...seed.map(makeWord),...dailyWords.values(),...assignedVocabulary.map(makeWord));
+    material.push(...dailyWords.values());
     for (const item of material) catalog.set(item.word,item);
     try {
       const stored = localStorage.getItem(key);
       if (stored) book = validateBook(JSON.parse(stored));
     } catch { failed = true; save(); }
-    const basics = [...core].map(([w,m]) => makeWord([w,m]));
-    for (const [w,m] of seed) if (!core.has(w)) core.set(w,m);
-    for (const [w,item] of dailyWords) if (!core.has(w)) core.set(w,item.meaning);
-    for (const [w,item] of dayFive.vocab) core.set(w,item.meaning);
-    if (retain([...seed.map(makeWord),...dailyWords.values(),...basics])) persist();
-    dayFive.ensureLists();
-    if (today()!==dayFive.date && today()!==reviewDate) prepare();
+    if (today()!==reviewDate) prepare();
   }
   function accuracy(rows) {
     return rows.length ? rows.filter(row => row.result === "correct").length/rows.length : null;
@@ -99,7 +70,7 @@ const course = (() => {
     const reviewed = new Set(prior.flatMap(([,plan]) => plan.review));
     const knownWords=new Set(state.words.map(item=>item.word));
     const names = [...new Set([...core.keys(),...seen])].filter(w => !done.has(w) && knownWords.has(w) &&
-      (seen.has(w) || suppliedWords.has(w)) && !fresh.includes(w) && (!assignedVocabulary.some(row=>row[0]===w) || seen.has(w) || assignedLists["2026-12-21"].includes(w)));
+      !fresh.includes(w));
     const weak=new Set(state.attempts.filter(row=>row.mode==="recognition" && attemptDay(row)>=day()-2 &&
       ["wrong","unsure"].includes(row.result)).map(row=>row.word));
     const priority = w => {
@@ -108,7 +79,7 @@ const course = (() => {
       if (due === null || due > day()) return -1;
       const recentError = weak.has(w);
       return (recentError ? 1000 : 0) + (card ? 120+Math.min(50,day()-due)*8 : 0) +
-        (["connect","remove","the","then","install","replace"].includes(w) && !reviewed.has(w) ? 55 : 0) +
+        (workbook.focus.has(w) && !reviewed.has(w) ? 55 : 0) +
         (isDifficult(w) ? 35 : 0) + Math.min(10,errorTotal(w)) + (reviewed.has(w) ? 0 : 15) - (past.has(w) ? 25 : 0);
     };
     const ranked = names.map(w=>[w,priority(w)]).filter(([,p])=>p>=0).sort((a,b)=>b[1]-a[1]);
@@ -134,7 +105,7 @@ const course = (() => {
       save();
     }
     const plan = book.days[date];
-    if (ensureAssigned()) persist();
+
     // Keep saved results in the journal even if an old automatic plan is retired.
     const fresh=todaysWords(date);
     if (plan.fresh.join()!==fresh.join()) {
@@ -167,7 +138,7 @@ const course = (() => {
       additions.push(catalog.get(word) || makeWord([word,row.definition.trim()]));
     }
     if (additions.length) {
-      keepAdditions(additions);
+
       retain(additions);
       if (!persist()) return;
       renderLibrary();
@@ -237,12 +208,12 @@ const course = (() => {
     $("tomorrowLesson").hidden=legacy || today()>=reviewDate;
     $("dayFiveStage").hidden=true;
     const choices=taskDates.map(d=>new Option(d===reviewDate ? taskLabel(d)+" · 复习" : taskLabel(d),d));
-    if (today()!==dayFive.date && today()!==reviewDate) choices.unshift(new Option("今天 · "+taskLabel(today()),"course"));
+    if (today()!==reviewDate) choices.unshift(new Option("今天 · "+taskLabel(today()),"course"));
     picker.replaceChildren(...choices);
     picker.value=legacy ? taskDate : "course";
   }
   function open() {
-    if (today()===reviewDate || today()===dayFive.date) return legacy(today());
+    if (today()===reviewDate) return legacy(today());
     enabled=true;
     show("task");
   }
@@ -285,7 +256,7 @@ const course = (() => {
       "先正常听两遍，选答案，再看原文慢速跟读。",
       "读任务短文，再读一段设备资料或《乔布斯传》，圈出关键动作。",
       "先自己说，再听示例。把其中一个细节换成自己的经历，重说一遍。",
-      "先独立写，再看范例。检查 the 和 then、动词结尾的 s 和词序。"
+      "先独立写，再看范例。核对 is、still 和 yet 的位置。"
     ];
     minutes.forEach((value,i)=>{
       const row=node("p","");
@@ -294,7 +265,7 @@ const course = (() => {
     });
     guide.append(node("p",stage()[3],"hint"),button("读英文书或 TXT",()=>{show("reading");selectReading(true);},"soft"));
     const track=details("2028 学习安排与每月自测");
-    track.append(node("p","12 月 24 日起每天最多 6 个，只学当天指定的词。"),
+    track.append(node("p","只学当天指定的词，已学词可以反复巩固。"),
       node("p","没有指定词单的日子只做复习和听说读写。"));
     for (const [month,name,values,goal] of stages) {
       track.append(node("h3",month+" 起 · "+name+" · "+values.reduce((a,b)=>a+b,0)+" 分钟"),node("p",goal));
@@ -431,7 +402,7 @@ const course = (() => {
       feedback.append(node("strong",label[stored.grade] || "参考"));
       if (item) {
         feedback.append(node("span",wordLabel(name)+" · "+item.meaning+"  "+item.ipa));
-        if (dayFive.tips[name] || prompts[name]) feedback.append(node("span",dayFive.tips[name] || prompts[name]));
+        if (workbook.tips[name] || prompts[name]) feedback.append(node("span",workbook.tips[name] || prompts[name]));
         if (item.chunks) feedback.append(node("span",spellingBreakdown(item)));
         if (item.example) feedback.append(node("span",item.example),node("span",item.translation));
         root.append(feedback,audio(name,"听单词"));
